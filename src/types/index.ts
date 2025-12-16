@@ -81,13 +81,26 @@ export interface ChatMessage {
 }
 
 
-//events server sends to client
+export interface Contact {
+  uid: string;
+  name: string | null;
+  email: string;
+  avatar: string | null;
+  phoneNumber: string | null;
+  tenantId?: string;
+  addedAt?: Date;
+}
+
+
+/**
+ * events server sends to client
+*/
 export interface ServerToClientEvents {
   'presence:enter': (data: { clientId: string; status: string }) => void;
   'presence:update': (data: { clientId: string; status: string }) => void;
   'presence:sync': (data: { [clientId: string]: { status: string; lastSeen: Date } }) => void;
   'presence:leave': (data: { clientId: string }) => void;
-  
+
   'chat:message': (message: ChatMessage) => void;
   'chat:error': (error: { message: string }) => void;
   //'chat:delivered': (data: { messageId: string }) => void;
@@ -95,7 +108,10 @@ export interface ServerToClientEvents {
   'chat:typing': (data: { fromId: string; isTyping: boolean }) => void;
   'chat:status': (data: { messageId: string; status: string }) => void
   //'chat:confirm_receipt': (data: { messageId: string }, callback: (response: { received: boolean }) => void) => void;
-  
+  // 'chat:messages_response': (data: { success: boolean; messages?: ChatMessage[]; error?: string; requestId?: string }) => void;
+  // 'chat:conversations_response': (data: { success: boolean; conversations?: any[]; hasMore?: boolean; error?: string; requestId?: string }) => void;
+  'contact:list_response': (data: { success: boolean; contacts?: Contact[]; error?: string; requestId?: string }) => void;
+
   'session': (data: { sessionId: string; serverPublicKey: string }) => void;
   'encryption:ready': () => void;
   'encrypted': (data: { event: string; data: string }) => void;
@@ -103,8 +119,11 @@ export interface ServerToClientEvents {
   'binary': (data: ArrayBuffer, isEncrypted: boolean) => void;
 }
 
+
+/**
+ * events client sends to server
+ */
 export interface ClientToServerEvents {
-  // Existing events
   'chat:private': (data: { targetId: string; message: string }) => void;
   'chat:typing': (data: { targetId: string; isTyping: boolean }) => void;
   'chat:profile_update': (data: ClientMetaData) => void;
@@ -113,10 +132,12 @@ export interface ClientToServerEvents {
   'chat:unsubscribe_status': () => void;
   'chat:messages': (options: { roomId: string; limit?: number; before?: string; after?: string }, callback?: (response: { success: boolean; messages?: ChatMessage[]; error?: string }) => void) => void;
   'chat:conversations': (options: { limit?: number; offset?: number }, callback?: (response: { success: boolean; conversations?: any[]; hasMore?: boolean; error?: string }) => void) => void;
-  
+  //'chat:messages_response': (data: { success: boolean; messages?: ChatMessage[]; error?: string; requestId?: string }) => void;
+  //'chat:conversations_response': (data: { success: boolean; conversations?: any[]; hasMore?: boolean; error
+  'contact:list': (options?: { requestId?: string; limit?: number; offset?: number }, callback?: (response: { success: boolean; contacts?: Contact[]; error?: string }) => void) => void;
+
   'presence:update': (status: string) => void;
-  
-  // Add encryption-related events
+
   'client:publicKey': (publicKey: string) => void;
   'encrypted': (data: { event: string; data: string }) => void;
 
@@ -141,7 +162,7 @@ export interface Session {
   apiKey?: string;
   serverPublicKey?: string;
   clientPublicKey?: string;
-  encryptionReady? : boolean;
+  encryptionReady?: boolean;
   connected: boolean;
   createdAt?: number;
   lastActive: number;

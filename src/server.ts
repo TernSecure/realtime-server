@@ -9,6 +9,7 @@ import {
   handlePresence,
   handleChat,
   handleConnection,
+  handleContact,
   logNetworkAddresses
 } from './socket/';
 import type {
@@ -130,6 +131,7 @@ io.on("connection", (socket: Socket<TypedSocket>) => {
   const connectionHandler = handleConnection(io, socket, redisPub, sessionStore);
   const presenceHandler = handlePresence(io, socket, redisPub);
   const chatHandler = handleChat(io, socket, redisPub);
+  const contactHandler = handleContact(io, socket);
 
   
   presenceHandler.enterPresence();
@@ -155,10 +157,10 @@ io.on("connection", (socket: Socket<TypedSocket>) => {
       console.log(`Client ${socket.id} disconnected due to ${reason}`);
     } else {
     const { isLastSocket } = await connectionHandler.cleanup();
-    
     await Promise.all([
       presenceHandler.cleanup(isLastSocket),
-      chatHandler.cleanup()
+      chatHandler.cleanup(),
+      contactHandler.cleanup()
     ]);
 
     console.log(`Client with socket: ${socket.id} disconnected`);

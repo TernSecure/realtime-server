@@ -33,13 +33,13 @@ export const initializeEncryption = async (store: SessionStore, redisClient: Red
 
 const generateAndStoreNewKeys = async () => {
   serverKeyPair = box.keyPair();
-  
+
   // Store the new keys in Redis
   await redis.set(SERVER_KEYS_KEY, JSON.stringify({
     publicKey: encodeBase64(serverKeyPair.publicKey),
     secretKey: encodeBase64(serverKeyPair.secretKey)
   }));
-  
+
   console.log('Generated and stored new server keypair');
 };
 
@@ -51,7 +51,7 @@ export const getServerPublicKey = (): string => {
 export const getClientPublicKey = async (clientId: string, sessionId: string): Promise<Uint8Array | null> => {
   try {
     const session = await sessionStore.findSession(sessionId);
-    
+
     if (!session || !session.clientPublicKey || !session.encryptionReady) {
       console.warn(`No encryption ready session found for sessionId ${sessionId}`);
       return null;
@@ -81,10 +81,10 @@ export const encryptForClient = async (clientId: string, sessionId: string, mess
 
   const messageString = typeof message === 'string' ? message : JSON.stringify(message);
   const messageUint8 = decodeUTF8(messageString);
-  
+
   // Generate a one-time nonce
   const nonce = randomBytes(box.nonceLength);
-  
+
   // Encrypt the message
   const encrypted = box(
     messageUint8,
@@ -92,12 +92,12 @@ export const encryptForClient = async (clientId: string, sessionId: string, mess
     clientPublicKey,
     serverKeyPair.secretKey
   );
-  
+
   // Combine nonce and encrypted message
   const fullMessage = new Uint8Array(nonce.length + encrypted.length);
   fullMessage.set(nonce);
   fullMessage.set(encrypted, nonce.length);
-  
+
   // Return as base64 string
   return encodeBase64(fullMessage);
 };
@@ -105,14 +105,14 @@ export const encryptForClient = async (clientId: string, sessionId: string, mess
 export const decryptFromClient = async (clientId: string, sessionId: string, encryptedBase64: string): Promise<any | null> => {
   const clientPublicKey = await getClientPublicKey(clientId, sessionId);
   if (!clientPublicKey) return null;
-  
+
   // Decode the message from base64
   const encryptedMessage = decodeBase64(encryptedBase64);
-  
+
   // Extract the nonce
   const nonce = encryptedMessage.slice(0, box.nonceLength);
   const ciphertext = encryptedMessage.slice(box.nonceLength);
-  
+
   // Decrypt the message
   const decrypted = box.open(
     ciphertext,
@@ -120,12 +120,12 @@ export const decryptFromClient = async (clientId: string, sessionId: string, enc
     clientPublicKey,
     serverKeyPair.secretKey
   );
-  
+
   if (!decrypted) return null;
-  
+
   // Convert to string
   const messageString = encodeUTF8(decrypted);
-  
+
   // Try to parse as JSON, return as string if not valid JSON
   try {
     return JSON.parse(messageString);
