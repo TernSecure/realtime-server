@@ -10,7 +10,7 @@ TypeScript (CommonJS, strict), Express 4, Socket.IO 4 with the Redis adapter, io
 
 - `src/server.ts`: entry point. Express app, Socket.IO server, CORS list, Redis, connection handlers.
 - `src/api/auth/`: the auth routes in use (`POST /api/auth`, `POST /api/auth/keys`).
-- `src/routes/`: older routes, including `/status`. Not mounted in `server.ts`.
+- `src/routes/`: older routes. Only `status.ts` (`GET /status`, used by the Docker `HEALTHCHECK`) is mounted in `server.ts`.
 - `src/socket/handlers/`: Socket.IO event handlers (connection, presence, chat, contact).
 - `src/socket/session/`, `src/socket/messages/`: session and message stores (Redis).
 - `src/middleware/`: socket auth and the encryption layer.
@@ -20,7 +20,8 @@ TypeScript (CommonJS, strict), Express 4, Socket.IO 4 with the Redis adapter, io
 ## Run and check
 
 - `npm install`
-- `npm run dev`: runs `src/server.ts` with ts-node. Needs `REDIS_URL` in `.env` (local or disposable Redis only). The port is 3000.
+- `npm run dev`: runs `src/server.ts` with ts-node. Needs `REDIS_URL` in `.env` (local or disposable Redis only). Optional: `PORT` (default 3000), `CORS_ORIGINS` (comma-separated; default is the built-in list in `server.ts`), `SHUTDOWN_TIMEOUT_MS` (default 10000), `API_BASE_URL`.
+- `docker compose up --build`: runs the server from the `Dockerfile` against a local Redis on port 3000.
 - `npm run build`: compiles to `dist/`. This is the only check today: there is no lint and no test suite. Run it before every PR.
 
 ## How we work

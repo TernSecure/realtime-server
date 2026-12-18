@@ -1,0 +1,26 @@
+# Local development only: the server and a throwaway Redis. Nothing here points at production.
+services:
+  realtime-server:
+    build: .
+    image: ternsecure/realtime-server:local
+    environment:
+      REDIS_URL: redis://redis:6379
+      PORT: "3000"
+      SHUTDOWN_TIMEOUT_MS: "10000"
+      # CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+    ports:
+      - "3000:3000"
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Longer than SHUTDOWN_TIMEOUT_MS so the server can close sockets before SIGKILL.
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
