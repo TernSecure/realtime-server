@@ -15,6 +15,7 @@ client
 .turbo
 .vscode
 .idea
+deploy
 Dockerfile
 .dockerignore
 docker-compose*.yml

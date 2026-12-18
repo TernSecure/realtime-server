@@ -1,0 +1,25 @@
+# Production compose file. The deploy workflow copies it to the VM as compose.yml,
+# next to a .env file (mode 600) that it writes from the GitHub "production" environment.
+# Production uses the hosted Redis, so there is no Redis service here.
+#
+# Variables used for interpolation (from the shell or the .env next to this file):
+#   IMAGE_TAG     required: the image tag (git SHA) to run
+#   BIND_ADDRESS  host address to publish on (default 127.0.0.1: only a local reverse proxy can reach it)
+#   HOST_PORT     host port (default 3000)
+#   PORT          port the server listens on inside the container (default 3000)
+name: ternsecure-ws
+
+services:
+  server:
+    image: ghcr.io/ternsecure/realtime-server:${IMAGE_TAG:?IMAGE_TAG is required}
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-3000}:${PORT:-3000}"
+    # Must stay above SHUTDOWN_TIMEOUT_MS (default 10000) so open sockets close before SIGKILL.
+    stop_grace_period: 20s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"

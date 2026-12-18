@@ -212,7 +212,7 @@ const shutdown = (signal: NodeJS.Signals) => {
   shuttingDown = true;
   console.log(`${signal} received. Closing server...`);
 
-  // Must stay below the container stop timeout (docker --stop-timeout / stop_grace_period).
+  // Must stay below the container stop timeout (stop_grace_period in the compose files).
   const forceExit = setTimeout(() => {
     console.error(`Shutdown did not finish within ${SHUTDOWN_TIMEOUT_MS}ms. Forcing exit.`);
     process.exit(1);

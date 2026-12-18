@@ -16,6 +16,7 @@ TypeScript (CommonJS, strict), Express 4, Socket.IO 4 with the Redis adapter, io
 - `src/middleware/`: socket auth and the encryption layer.
 - `src/types/`: event and payload types shared by the handlers.
 - `.github/workflows/deploy.yml`: deploys `main` to the server.
+- `deploy/compose.prod.yml`: the production compose file. The deploy workflow copies it to the VM and writes the `.env` next to it from the GitHub `production` environment. New production services (e.g. Postgres) go here.
 
 ## Run and check
 
