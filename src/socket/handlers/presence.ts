@@ -1,5 +1,6 @@
 import { Server, Socket } from 'socket.io';
 import { Redis } from 'ioredis';
+import type { SocketData } from '../../types';
 import {
   Presence,
   API_KEY_CLIENTS_PREFIX
@@ -11,10 +12,10 @@ const PRESENCE_TTL = 3431;
 
 export const handlePresence = (
   io: Server,
-  socket: Socket,
+  socket: Socket<any, any, any, SocketData>,
   redis: Redis
 ) => {
-  const { clientId, apiKey } = socket.handshake.auth;
+  const { clientId, apiKey } = socket.data;
   const presenceKey = `${apiKey}:${PRESENCE_PREFIX}${clientId}`;
 
   const enterPresence = async (): Promise<void> => {
