@@ -48,7 +48,6 @@ async function fetchContactsFromAPI(clientId: string, options?: ContactListOptio
 
         const data = await response.json();
 
-        // API responds with { success: true, contacts: [...] }
         if (data.success && Array.isArray(data.contacts)) {
             return {
                 success: true,
@@ -57,7 +56,6 @@ async function fetchContactsFromAPI(clientId: string, options?: ContactListOptio
             };
         }
 
-        // Handle error response from API
         if (data.success === false) {
             return {
                 success: false,
@@ -66,7 +64,6 @@ async function fetchContactsFromAPI(clientId: string, options?: ContactListOptio
             };
         }
 
-        // Fallback for unexpected response format
         return {
             success: false,
             error: 'Unexpected API response format',
@@ -107,7 +104,6 @@ export const handleContact = (
 
             console.log(`Contact list requested by ${clientId}`, options);
 
-            // Fetch contacts from API
             const response = await fetchContactsFromAPI(clientId, options);
 
             console.log(`Contact list response for ${clientId}:`, {
@@ -116,7 +112,6 @@ export const handleContact = (
                 error: response.error,
             });
 
-            // Send response via callback if provided
             if (callback) {
                 callback(response);
             }
