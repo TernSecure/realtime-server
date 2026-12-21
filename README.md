@@ -8,9 +8,9 @@ Requirements: Docker, the gcloud CLI, a clean working tree (no uncommitted or un
 
 ```sh
 gcloud auth login
-export GCP_PROJECT=<project-id> GCP_REGION=<region>   # e.g. northamerica-northeast1
+export GCP_PROJECT=<project-id>
 scripts/push-to-gcp.sh               # tag = current git SHA
 scripts/push-to-gcp.sh --help        # all options
 ```
 
-The image goes to `<region>-docker.pkg.dev/<project>/realtime/realtime-server:<tag>`, built for `linux/amd64` (the VM's platform) even on an ARM laptop. The script prints the pushed digest. Deploy by the SHA tag only; never by a moving tag such as `latest`.
+The image goes to `northamerica-northeast1-docker.pkg.dev/<project>/ternsecure-realtime-server-docker/realtime-server:<tag>`, built for `linux/amd64` (the VM's platform) even on an ARM laptop. The script prints the pushed digest. Deploy by the SHA tag only; never by a moving tag such as `latest`.

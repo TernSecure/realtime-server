@@ -11,9 +11,9 @@
 # Options (each also settable through the environment variable shown):
 #   -t, --tag TAG          image tag              IMAGE_TAG      (default: current git SHA)
 #   -p, --project ID       GCP project ID         GCP_PROJECT    (required)
-#   -r, --region REGION    Artifact Registry      GCP_REGION     (required)
-#                          region, e.g. northamerica-northeast1
-#   -R, --repository NAME  Artifact Registry      AR_REPOSITORY  (default: realtime)
+#   -r, --region REGION    Artifact Registry      GCP_REGION     (default: northamerica-northeast1)
+#                          region
+#   -R, --repository NAME  Artifact Registry      AR_REPOSITORY  (default: ternsecure-realtime-server-docker)
 #                          Docker repository
 #   -i, --image NAME       image name             IMAGE_NAME     (default: realtime-server)
 #       --platform PLAT    build platform         BUILD_PLATFORM (default: linux/amd64)
@@ -32,8 +32,8 @@ log() { printf '\n==> %s\n' "$*"; }
 
 TAG="${IMAGE_TAG:-}"
 PROJECT="${GCP_PROJECT:-}"
-REGION="${GCP_REGION:-}"
-REPOSITORY="${AR_REPOSITORY:-realtime}"
+REGION="${GCP_REGION:-northamerica-northeast1}"
+REPOSITORY="${AR_REPOSITORY:-ternsecure-realtime-server-docker}"
 IMAGE="${IMAGE_NAME:-realtime-server}"
 PLATFORM="${BUILD_PLATFORM:-linux/amd64}"
 
