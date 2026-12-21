@@ -124,7 +124,7 @@ jobs:
           {
             printf 'REDIS_URL=%s\n' "$REDIS_URL"
             for name in CORS_ORIGINS API_BASE_URL SHUTDOWN_TIMEOUT_MS; do
-              [[ -n "${!name}" ]] && printf '%s=%s\n' "$name" "${!name}"
+              if [[ -n "${!name}" ]]; then printf '%s=%s\n' "$name" "${!name}"; fi
             done
           } > "$RUNNER_TEMP/app.env"
 
