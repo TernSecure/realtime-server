@@ -1,0 +1,29 @@
+# Terraform working directory (providers, modules)
+.terraform/
+
+# State and saved plans can hold resource details in plain text.
+# Never commit them.
+*.tfstate
+*.tfstate.*
+*.tfplan
+
+# Crash logs
+crash.log
+crash.*.log
+
+# Variable files can hold secrets. Commit only the example.
+*.tfvars
+*.tfvars.json
+!example.tfvars
+
+# Local overrides
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# CLI config
+.terraformrc
+terraform.rc
+
+# .terraform.lock.hcl is committed on purpose: it pins the provider hashes.
