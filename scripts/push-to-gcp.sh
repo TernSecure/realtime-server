@@ -1,43 +1,117 @@
-#!/bin/bash
-# Build and push vgtpbx-switch image to GCP Artifact Registry
+#!/usr/bin/env bash
+# Build the realtime-server Docker image and push it to GCP Artifact Registry.
 #
-# Note: vogat-eslserver is in a separate repository
-# Build and push it separately from: https://github.com/vogatpbx/vogat-eslserver
+# Runs in CI (after google-github-actions/auth) and on a developer machine
+# (after `gcloud auth login`). Never on the VM: the VM only pulls images.
+# The script holds no secrets; credentials come from the gcloud session.
+#
+# Usage:
+#   scripts/push-to-gcp.sh [TAG] [options]
+#
+# Options (each also settable through the environment variable shown):
+#   -t, --tag TAG          image tag              IMAGE_TAG      (default: current git SHA)
+#   -p, --project ID       GCP project ID         GCP_PROJECT    (required)
+#   -r, --region REGION    Artifact Registry      GCP_REGION     (required)
+#                          region, e.g. northamerica-northeast1
+#   -R, --repository NAME  Artifact Registry      AR_REPOSITORY  (default: realtime)
+#                          Docker repository
+#   -i, --image NAME       image name             IMAGE_NAME     (default: realtime-server)
+#       --platform PLAT    build platform         BUILD_PLATFORM (default: linux/amd64)
+#   -h, --help             show this help
+#
+# Pushes <region>-docker.pkg.dev/<project>/<repository>/<image>:<tag> and prints
+# the pushed digest. Refuses to run with uncommitted or untracked changes, so
+# every pushed image matches a commit. Under GitHub Actions it also writes
+# `image`, `tag` and `digest` to $GITHUB_OUTPUT for later jobs.
 
-set -e
+set -euo pipefail
 
-VERSION=${1:-latest}
-REGISTRY="northamerica-northeast1-docker.pkg.dev/dev-vgtpbx/vgtpbx-switch-docker"
+usage() { sed -n '2,/^$/{s/^# \{0,1\}//;p}' "$0"; }
+die() { echo "error: $*" >&2; exit 1; }
+log() { printf '\n==> %s\n' "$*"; }
 
-echo "========================================="
-echo "Building vgtpbx-switch Docker Image"
-echo "========================================="
-docker build -t vgtpbx-switch:latest .
+TAG="${IMAGE_TAG:-}"
+PROJECT="${GCP_PROJECT:-}"
+REGION="${GCP_REGION:-}"
+REPOSITORY="${AR_REPOSITORY:-realtime}"
+IMAGE="${IMAGE_NAME:-realtime-server}"
+PLATFORM="${BUILD_PLATFORM:-linux/amd64}"
 
-echo ""
-echo "========================================="
-echo "Tagging Image (version: $VERSION)"
-echo "========================================="
-docker tag vgtpbx-switch:latest $REGISTRY/vgtpbx-switch:$VERSION
+need_value() { [[ $# -ge 2 && -n "$2" ]] || die "$1 needs a value"; }
 
-echo ""
-echo "========================================="
-echo "Pushing vgtpbx-switch to GCP..."
-echo "========================================="
-docker push $REGISTRY/vgtpbx-switch:$VERSION
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -t|--tag)        need_value "$@"; TAG="$2"; shift 2 ;;
+    -p|--project)    need_value "$@"; PROJECT="$2"; shift 2 ;;
+    -r|--region)     need_value "$@"; REGION="$2"; shift 2 ;;
+    -R|--repository) need_value "$@"; REPOSITORY="$2"; shift 2 ;;
+    -i|--image)      need_value "$@"; IMAGE="$2"; shift 2 ;;
+    --platform)      need_value "$@"; PLATFORM="$2"; shift 2 ;;
+    -h|--help)       usage; exit 0 ;;
+    -*)              die "unknown option: $1 (see --help)" ;;
+    *)
+      [[ -z "${positional_tag:-}" ]] || die "unexpected argument: $1"
+      positional_tag=1; TAG="$1"; shift ;;
+  esac
+done
 
-echo ""
-echo "✅ SUCCESS! Image pushed to GCP Artifact Registry:"
-echo ""
-echo "  📦 $REGISTRY/vgtpbx-switch:$VERSION"
-echo ""
-echo "⚠️  Remember to also build and push vogat-eslserver:"
-echo "    git clone https://github.com/vogatpbx/vogat-eslserver.git"
-echo "    cd vogat-eslserver"
-echo "    docker build -t vgtpbx-eslserver:latest ."
-echo "    docker tag vgtpbx-eslserver:latest $REGISTRY/vgtpbx-eslserver:$VERSION"
-echo "    docker push $REGISTRY/vgtpbx-eslserver:$VERSION"
-echo ""
-echo "To deploy on VM:"
-echo "  VERSION=$VERSION docker-compose -f docker-compose.prod.yml up -d"
-echo ""
+for tool in git docker gcloud; do
+  command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed or not on PATH"
+done
+
+ROOT="$(git rev-parse --show-toplevel 2>/dev/null)" || die "not inside a git repository"
+cd "$ROOT"
+
+[[ -n "$PROJECT" ]] || die "GCP project not set (--project or GCP_PROJECT)"
+[[ -n "$REGION" ]]  || die "GCP region not set (--region or GCP_REGION)"
+
+# Every pushed image must be reproducible from a commit.
+if [[ -n "$(git status --porcelain)" ]]; then
+  git status --short >&2
+  die "working tree has uncommitted or untracked changes; commit or stash them first"
+fi
+
+SHA="$(git rev-parse HEAD)"
+TAG="${TAG:-$SHA}"
+[[ "$TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || die "invalid Docker tag: $TAG"
+
+HOST="${REGION}-docker.pkg.dev"
+REPO_PATH="${HOST}/${PROJECT}/${REPOSITORY}/${IMAGE}"
+IMAGE_REF="${REPO_PATH}:${TAG}"
+
+# Fail early, before a long build, if gcloud has no usable credentials.
+# The token is discarded, never printed.
+gcloud auth print-access-token >/dev/null 2>&1 \
+  || die "gcloud has no valid credentials (run 'gcloud auth login', or authenticate the CI job)"
+
+log "Configuring Docker credentials for ${HOST}"
+gcloud auth configure-docker "$HOST" --quiet >/dev/null
+
+log "Building ${IMAGE_REF} (${PLATFORM}, commit ${SHA})"
+docker build \
+  --pull \
+  --platform "$PLATFORM" \
+  --label "org.opencontainers.image.revision=${SHA}" \
+  --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+  --tag "$IMAGE_REF" \
+  .
+
+log "Pushing ${IMAGE_REF}"
+docker push "$IMAGE_REF"
+
+# Ask the registry, not the local daemon, so the digest is what was stored.
+DIGEST="$(gcloud artifacts docker images describe "$IMAGE_REF" \
+  --format='value(image_summary.digest)')"
+[[ -n "$DIGEST" ]] || die "pushed, but could not read the digest of ${IMAGE_REF} from the registry"
+
+log "Pushed"
+echo "image:  ${IMAGE_REF}"
+echo "digest: ${REPO_PATH}@${DIGEST}"
+
+if [[ -n "${GITHUB_OUTPUT:-}" ]]; then
+  {
+    echo "image=${IMAGE_REF}"
+    echo "tag=${TAG}"
+    echo "digest=${DIGEST}"
+  } >> "$GITHUB_OUTPUT"
+fi
