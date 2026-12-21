@@ -15,8 +15,11 @@ TypeScript (CommonJS, strict), Express 4, Socket.IO 4 with the Redis adapter, io
 - `src/socket/session/`, `src/socket/messages/`: session and message stores (Redis).
 - `src/middleware/`: socket auth and the encryption layer.
 - `src/types/`: event and payload types shared by the handlers.
-- `.github/workflows/deploy.yml`: deploys `main` to the server.
-- `deploy/compose.prod.yml`: the production compose file for running the Docker image on the VM. `deploy.yml` does not use it yet: today the workflow builds `dist/`, copies it to the server over SSH and restarts a systemd service. New production services (e.g. Postgres) go in this file.
+- `.github/workflows/ci.yml`: checks every PR (build, shellcheck, Docker build).
+- `.github/workflows/deploy.yml`: on push to `main`, pushes the image to Artifact Registry (`scripts/push-to-gcp.sh`), then deploys it to the VM over SSH. Rollback: run it by hand with an earlier `image_tag`.
+- `deploy/compose.prod.yml`: the production compose file; the workflow copies it to the VM as `compose.yml` and writes `.env` next to it. Apache on the VM proxies `realtime.ternsecure.com` to `127.0.0.1:3000`. New production services (e.g. Postgres) go in this file.
+- `deploy/remote-deploy.sh`: streamed over SSH by `deploy.yml` (never stored on the VM): pull, `compose up`, health check, roll back to the previous tag on failure.
+- `deploy/setup-vm.sh`: one-time VM setup (Docker, deploy directory), run by the maintainer on the VM.
 - `scripts/push-to-gcp.sh`: builds the image and pushes it to Artifact Registry, tagged with the git SHA.
 - `infra/gcp/`: Terraform for GCP access (Artifact Registry policies, Workload Identity Federation for GitHub Actions, CI and VM service accounts). A GCP admin runs `plan` and `apply`; agents only edit the files and run `terraform validate`.
 
@@ -25,7 +28,7 @@ TypeScript (CommonJS, strict), Express 4, Socket.IO 4 with the Redis adapter, io
 - `npm install`
 - `npm run dev`: runs `src/server.ts` with ts-node. Needs `REDIS_URL` in `.env` (local or disposable Redis only). Optional: `PORT` (default 3000), `CORS_ORIGINS` (comma-separated; default is the built-in list in `server.ts`), `SHUTDOWN_TIMEOUT_MS` (default 10000), `API_BASE_URL`.
 - `docker compose up --build`: runs the server from the `Dockerfile` against a local Redis on port 3000.
-- `npm run build`: compiles to `dist/`. This is the only check today: there is no lint and no test suite. Run it before every PR.
+- `npm run build`: compiles to `dist/`. There is no lint and no test suite; CI (`ci.yml`) runs the build, shellcheck on `scripts/` and `deploy/`, and a Docker build. Run `npm run build` before every PR.
 
 ## How we work
 
