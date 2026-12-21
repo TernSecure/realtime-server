@@ -17,6 +17,8 @@ TypeScript (CommonJS, strict), Express 4, Socket.IO 4 with the Redis adapter, io
 - `src/types/`: event and payload types shared by the handlers.
 - `.github/workflows/deploy.yml`: deploys `main` to the server.
 - `deploy/compose.prod.yml`: the production compose file for running the Docker image on the VM. `deploy.yml` does not use it yet: today the workflow builds `dist/`, copies it to the server over SSH and restarts a systemd service. New production services (e.g. Postgres) go in this file.
+- `scripts/push-to-gcp.sh`: builds the image and pushes it to Artifact Registry, tagged with the git SHA.
+- `infra/gcp/`: Terraform for GCP access (Artifact Registry policies, Workload Identity Federation for GitHub Actions, CI and VM service accounts). A GCP admin runs `plan` and `apply`; agents only edit the files and run `terraform validate`.
 
 ## Run and check
 

@@ -1,0 +1,136 @@
+# GCP access for realtime-server (VGT-141):
+#   - Artifact Registry repository policies (immutable tags, cleanup)
+#   - Workload Identity Federation: GitHub Actions on main signs in without a key
+#   - realtime-ci@: pushes images, nothing else
+#   - the VM's existing service account: pulls images, nothing else
+
+data "google_project" "this" {}
+
+locals {
+  apis = [
+    "artifactregistry.googleapis.com",
+    "iam.googleapis.com",
+    "iamcredentials.googleapis.com",
+    "sts.googleapis.com",
+  ]
+}
+
+resource "google_project_service" "apis" {
+  for_each = toset(local.apis)
+
+  service            = each.value
+  disable_on_destroy = false # other services in the project may use them
+}
+
+# ---- Artifact Registry ----
+
+# The repository was created by hand; adopt it instead of creating a new one.
+import {
+  to = google_artifact_registry_repository.realtime
+  id = "projects/${var.project_id}/locations/${var.region}/repositories/${var.repository_id}"
+}
+
+resource "google_artifact_registry_repository" "realtime" {
+  location      = var.region
+  repository_id = var.repository_id
+  format        = "DOCKER"
+  description   = "realtime-server images, tagged by git SHA. Pushed by CI (realtime-ci@), pulled by the VM."
+
+  docker_config {
+    immutable_tags = true # a pushed <sha> can never be replaced
+  }
+
+  cleanup_policy_dry_run = var.cleanup_policy_dry_run
+
+  # KEEP wins over DELETE: the newest versions survive whatever their age.
+  cleanup_policies {
+    id     = "keep-recent"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = var.keep_recent_versions
+    }
+  }
+
+  cleanup_policies {
+    id     = "delete-older-than-14d"
+    action = "DELETE"
+    condition {
+      tag_state  = "ANY"
+      older_than = "1209600s" # 14 days
+    }
+  }
+
+  lifecycle {
+    # Deleting the repository deletes every image, including the one running.
+    prevent_destroy = true
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# ---- GitHub Actions -> GCP (Workload Identity Federation) ----
+
+resource "google_iam_workload_identity_pool" "github" {
+  workload_identity_pool_id = "github-actions"
+  display_name              = "GitHub Actions"
+  description               = "OIDC tokens from GitHub Actions workflows."
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_iam_workload_identity_pool_provider" "realtime_server" {
+  workload_identity_pool_id          = google_iam_workload_identity_pool.github.workload_identity_pool_id
+  workload_identity_pool_provider_id = "realtime-server"
+  display_name                       = "realtime-server"
+  description                        = "${var.github_repository} on ${var.github_ref}"
+
+  oidc {
+    issuer_uri = "https://token.actions.githubusercontent.com"
+  }
+
+  attribute_mapping = {
+    "google.subject"                = "assertion.sub"
+    "attribute.repository"          = "assertion.repository"
+    "attribute.repository_id"       = "assertion.repository_id"
+    "attribute.repository_owner_id" = "assertion.repository_owner_id"
+    "attribute.ref"                 = "assertion.ref"
+  }
+
+  # Tokens from any other repository, organization or branch are rejected here,
+  # before any role is checked.
+  attribute_condition = join(" && ", [
+    "assertion.repository_id == '${var.github_repository_id}'",
+    "assertion.repository_owner_id == '${var.github_repository_owner_id}'",
+    "assertion.ref == '${var.github_ref}'",
+  ])
+}
+
+# ---- CI service account: push only ----
+
+resource "google_service_account" "ci" {
+  account_id   = "realtime-ci"
+  display_name = "realtime-server CI"
+  description  = "GitHub Actions (${var.github_repository}, ${var.github_ref}) pushes images. No keys: sign-in through Workload Identity Federation only."
+}
+
+resource "google_service_account_iam_member" "ci_wif" {
+  service_account_id = google_service_account.ci.name
+  role               = "roles/iam.workloadIdentityUser"
+  member             = "principalSet://iam.googleapis.com/${google_iam_workload_identity_pool.github.name}/attribute.repository_id/${var.github_repository_id}"
+}
+
+resource "google_artifact_registry_repository_iam_member" "ci_writer" {
+  location   = google_artifact_registry_repository.realtime.location
+  repository = google_artifact_registry_repository.realtime.name
+  role       = "roles/artifactregistry.writer"
+  member     = google_service_account.ci.member
+}
+
+# ---- VM: pull only ----
+
+resource "google_artifact_registry_repository_iam_member" "vm_reader" {
+  location   = google_artifact_registry_repository.realtime.location
+  repository = google_artifact_registry_repository.realtime.name
+  role       = "roles/artifactregistry.reader"
+  member     = "serviceAccount:${var.vm_service_account_email}"
+}
