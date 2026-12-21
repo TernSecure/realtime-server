@@ -1,88 +1,150 @@
-name: Deploy to server
+# Build the image, push it to Artifact Registry, and run it on the VM with
+# docker compose. Rollback: run this workflow by hand with an earlier image_tag.
+#
+# GitHub settings it needs:
+#   repository variables  GCP_WIF_PROVIDER, GCP_CI_SERVICE_ACCOUNT (from infra/gcp)
+#                         SSH_KNOWN_HOSTS  (the VM's host key line(s); see the PR)
+#                         DEPLOY_DIR       (optional, default /opt/ternsecure-ws)
+#   repository secrets    SERVER_HOST, SERVER_USER, SSH_DEPLOY_PRIVATE_KEY
+#   environment production
+#     secret              REDIS_URL
+#     variables           CORS_ORIGINS, API_BASE_URL, SHUTDOWN_TIMEOUT_MS (all optional)
+name: Deploy
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "infra/**"
+      - ".github/workflows/ci.yml"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Image tag (git SHA) to deploy, for a rollback. Leave empty to build and deploy this commit."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One deploy at a time; a running deploy is never cancelled halfway.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
+    name: Build and push image
+    if: github.event_name == 'push' || inputs.image_tag == ''
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write # Workload Identity Federation
+    outputs:
+      tag: ${{ steps.push.outputs.tag }}
     steps:
-      - uses: actions/checkout@v3
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with: 
-          node-version: '20.x'
-
-      - name: Install dependecies and build
-        run: |
-         npm install
-         npm run build
-
-      - name: Setup SSH
-        uses: webfactory/ssh-agent@v0.8.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ssh-private-key: ${{ secrets.SSH_DEPLOY_PRIVATE_KEY }}
+          persist-credentials: false
 
-      - name: Add SERVER to known hosts
-        run: |
-          mkdir -p ~/.ssh
-          ssh-keyscan -H ${{ secrets.SERVER_HOST }} >> ~/.ssh/known_hosts
+      - uses: google-github-actions/auth@9f7340860df7cdfaba9f643d21e26ff0024a5e77 # v3.1.0
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_CI_SERVICE_ACCOUNT }}
 
-      - name: Deploy code to Server
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - id: push
+        run: scripts/push-to-gcp.sh "$GITHUB_SHA"
+
+  deploy:
+    name: Deploy to VM
+    needs: build
+    # Runs after a successful build, or alone for a rollback (build skipped).
+    if: >-
+      always() &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && inputs.image_tag != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment:
+      name: production
+      url: https://realtime.ternsecure.com/status
+    env:
+      IMAGE_TAG: ${{ needs.build.outputs.tag || inputs.image_tag }}
+      DEPLOY_DIR: ${{ vars.DEPLOY_DIR || '/opt/ternsecure-ws' }}
+      SERVER_HOST: ${{ secrets.SERVER_HOST }}
+      SERVER_USER: ${{ secrets.SERVER_USER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check inputs
         env:
-          SERVER_HOST: ${{ secrets.SERVER_HOST }}
-          SERVER_USER: ${{ secrets.SERVER_USER }}
-          DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
-          SERVICE_NAME: ${{ secrets.SERVICE_NAME }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
         run: |
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} '
-            # First, change ownership of existing files
-            sudo chown -R ${{ secrets.SERVER_USER }}:${{ secrets.SERVER_USER }} ${{ secrets.DEPLOY_PATH }}
-            
-            # Stop the service
-            sudo systemctl stop ${{ secrets.SERVICE_NAME }}
+          [[ "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "::error::invalid image tag '$IMAGE_TAG'"; exit 1; }
+          [[ -n "$SERVER_HOST" && -n "$SERVER_USER" ]] || { echo "::error::SERVER_HOST and SERVER_USER secrets are required"; exit 1; }
+          [[ -n "$SSH_KNOWN_HOSTS" ]] || { echo "::error::repository variable SSH_KNOWN_HOSTS is required (the VM's pinned host key)"; exit 1; }
+          echo "Deploying tag $IMAGE_TAG to $DEPLOY_DIR"
 
-            # Backup existing code
-            timestamp=$(date +%Y%m%d_%H%M%S)
-            if [ -d "${{ secrets.DEPLOY_PATH }}"]; then
-              sudo mv ${{ secrets.DEPLOY_PATH }} "${{ secrets.DEPLOY_PATH }}_backup_${timestamp}"
-            fi
+      - name: Set up SSH (pinned host key)
+        env:
+          SSH_KEY: ${{ secrets.SSH_DEPLOY_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ vars.SSH_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<'EOF'
+          Host vm
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ConnectTimeout 15
+            ServerAliveInterval 15
+          EOF
+          printf '  HostName %s\n  User %s\n' "$SERVER_HOST" "$SERVER_USER" >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
 
-            # Create and set permissions for new directory
-            sudo mkdir -p ${{ secrets.DEPLOY_PATH }}
-            sudo chown ${{ secrets.SERVER_USER }}:${{ secrets.SERVER_USER }} ${{ secrets.DEPLOY_PATH }}
-          '
+      - name: Write .env
+        env:
+          REDIS_URL: ${{ secrets.REDIS_URL }}
+          CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
+          API_BASE_URL: ${{ vars.API_BASE_URL }}
+          SHUTDOWN_TIMEOUT_MS: ${{ vars.SHUTDOWN_TIMEOUT_MS }}
+        run: |
+          [[ -n "$REDIS_URL" ]] || { echo "::error::secret REDIS_URL is missing in the production environment"; exit 1; }
+          umask 077
+          {
+            printf 'REDIS_URL=%s\n' "$REDIS_URL"
+            for name in CORS_ORIGINS API_BASE_URL SHUTDOWN_TIMEOUT_MS; do
+              [[ -n "${!name}" ]] && printf '%s=%s\n' "$name" "${!name}"
+            done
+          } > "$RUNNER_TEMP/app.env"
 
-          # Copy new code to Server
-          scp -r dist/* ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }}:${{ secrets.DEPLOY_PATH }}/
+      - name: Copy compose.yml and .env to the VM
+        # $dir expands on the runner on purpose (SC2029), shell-quoted with %q.
+        run: |
+          dir="$(printf '%q' "$DEPLOY_DIR")"
+          # shellcheck disable=SC2029
+          ssh vm "test -d $dir && test -w $dir" \
+            || { echo "::error::$DEPLOY_DIR is missing or not writable on the VM; run deploy/setup-vm.sh there once"; exit 1; }
+          # shellcheck disable=SC2029
+          ssh vm "cat > $dir/compose.yml.new && mv $dir/compose.yml.new $dir/compose.yml" < deploy/compose.prod.yml
+          # shellcheck disable=SC2029
+          ssh vm "umask 077 && cat > $dir/.env.new && chmod 600 $dir/.env.new && mv $dir/.env.new $dir/.env" < "$RUNNER_TEMP/app.env"
 
-          ssh ${{ secrets.SERVER_USER }}@${{ secrets.SERVER_HOST }} '
-            cd ${{ secrets.DEPLOY_PATH }}
+      - name: Pull, start and health-check on the VM
+        run: |
+          # shellcheck disable=SC2029 # arguments expand on the runner on purpose, quoted with %q
+          ssh vm "bash -s -- $(printf '%q %q' "$DEPLOY_DIR" "$IMAGE_TAG")" < deploy/remote-deploy.sh
 
-            # Install production dependencies on server
-            echo "Installing production dependencies..."
-            npm install --production
-
-            # Set correct permissions
-            sudo chown -R ${{ secrets.SERVER_USER }}:${{ secrets.SERVER_USER }} ${{ secrets.DEPLOY_PATH }}
-            sudo chmod -R 755 ${{ secrets.DEPLOY_PATH }}
-
-            # Restart the service
-            echo "Restarting service..."
-            sudo systemctl daemon-reload
-            sudo systemctl enable ${{ secrets.SERVICE_NAME }}
-            sudo systemctl restart ${{ secrets.SERVICE_NAME }}
-
-            # Check service status and exit if failed
-            if ! sudo systemctl is-active --quiet ${{ secrets.SERVICE_NAME }}; then
-              echo "Service failed to start. Status:"
-              sudo systemctl status ${{ secrets.SERVICE_NAME }}
-              exit 1
-            fi
-
-            echo "Service status:"
-            sudo systemctl status ${{ secrets.SERVICE_NAME }}
-          '
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP/app.env" ~/.ssh/deploy_key

@@ -35,7 +35,7 @@ jobs:
       - run: npm run build
 
       - name: Shellcheck scripts
-        run: shellcheck scripts/*.sh
+        run: shellcheck scripts/*.sh deploy/*.sh
 
   docker:
     name: Docker image

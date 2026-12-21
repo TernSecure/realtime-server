@@ -1,17 +1,21 @@
-# Production compose file. The deploy workflow copies it to the VM as compose.yml,
-# next to a .env file (mode 600) that it writes from the GitHub "production" environment.
+# Production compose file. The deploy workflow (.github/workflows/deploy.yml)
+# copies it to the VM as <deploy dir>/compose.yml, next to a .env (mode 600)
+# that it writes from the GitHub "production" environment, then runs
+# deploy/remote-deploy.sh there. Apache on the VM terminates TLS for
+# realtime.ternsecure.com and proxies to 127.0.0.1:3000.
 # Production uses the hosted Redis, so there is no Redis service here.
 #
 # Variables used for interpolation (from the shell or the .env next to this file):
-#   IMAGE_TAG     required: the image tag (git SHA) to run
-#   BIND_ADDRESS  host address to publish on (default 127.0.0.1: only a local reverse proxy can reach it)
-#   HOST_PORT     host port (default 3000)
-#   PORT          port the server listens on inside the container (default 3000)
+#   IMAGE_TAG         required: the image tag (git SHA) to run
+#   IMAGE_REPOSITORY  image without tag (default: the Artifact Registry repository)
+#   BIND_ADDRESS      host address to publish on (default 127.0.0.1: only the local proxy can reach it)
+#   HOST_PORT         host port (default 3000)
+#   PORT              port the server listens on inside the container (default 3000)
 name: ternsecure-ws
 
 services:
   server:
-    image: ghcr.io/ternsecure/realtime-server:${IMAGE_TAG:?IMAGE_TAG is required}
+    image: ${IMAGE_REPOSITORY:-northamerica-northeast1-docker.pkg.dev/dev-coffeeconnect-v1/ternsecure-realtime-server-docker/realtime-server}:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: unless-stopped
     env_file: .env
     ports:
