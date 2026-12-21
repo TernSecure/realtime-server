@@ -13,3 +13,6 @@ client
 .cursor
 
 .turbo
+
+# Short-lived credentials written into the checkout by google-github-actions/auth
+gha-creds-*.json
