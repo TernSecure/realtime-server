@@ -10,7 +10,7 @@
 #
 # Options (each also settable through the environment variable shown):
 #   -t, --tag TAG          image tag              IMAGE_TAG      (default: current git SHA)
-#   -p, --project ID       GCP project ID         GCP_PROJECT    (required)
+#   -p, --project ID       GCP project ID         GCP_PROJECT    (default: dev-coffeeconnect-v1)
 #   -r, --region REGION    Artifact Registry      GCP_REGION     (default: northamerica-northeast1)
 #                          region
 #   -R, --repository NAME  Artifact Registry      AR_REPOSITORY  (default: ternsecure-realtime-server-docker)
@@ -20,9 +20,11 @@
 #   -h, --help             show this help
 #
 # Pushes <region>-docker.pkg.dev/<project>/<repository>/<image>:<tag> and prints
-# the pushed digest. Refuses to run with uncommitted or untracked changes, so
-# every pushed image matches a commit. Under GitHub Actions it also writes
-# `image`, `tag` and `digest` to $GITHUB_OUTPUT for later jobs.
+# the pushed digest. If that tag is already in the registry, it skips the build
+# and push and prints the existing digest: a tag is never overwritten, and a
+# CI re-run of the same commit costs seconds. Refuses to run with uncommitted
+# or untracked changes, so every pushed image matches a commit. Under GitHub
+# Actions it also writes `image`, `tag` and `digest` to $GITHUB_OUTPUT.
 
 set -euo pipefail
 
@@ -31,7 +33,7 @@ die() { echo "error: $*" >&2; exit 1; }
 log() { printf '\n==> %s\n' "$*"; }
 
 TAG="${IMAGE_TAG:-}"
-PROJECT="${GCP_PROJECT:-}"
+PROJECT="${GCP_PROJECT:-dev-coffeeconnect-v1}"
 REGION="${GCP_REGION:-northamerica-northeast1}"
 REPOSITORY="${AR_REPOSITORY:-ternsecure-realtime-server-docker}"
 IMAGE="${IMAGE_NAME:-realtime-server}"
@@ -84,27 +86,37 @@ IMAGE_REF="${REPO_PATH}:${TAG}"
 gcloud auth print-access-token >/dev/null 2>&1 \
   || die "gcloud has no valid credentials (run 'gcloud auth login', or authenticate the CI job)"
 
-log "Configuring Docker credentials for ${HOST}"
-gcloud auth configure-docker "$HOST" --quiet >/dev/null
+# Digest of IMAGE_REF in the registry; empty output and non-zero exit if absent.
+registry_digest() {
+  gcloud artifacts docker images describe "$IMAGE_REF" \
+    --format='value(image_summary.digest)' 2>/dev/null
+}
 
-log "Building ${IMAGE_REF} (${PLATFORM}, commit ${SHA})"
-docker build \
-  --pull \
-  --platform "$PLATFORM" \
-  --label "org.opencontainers.image.revision=${SHA}" \
-  --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-  --tag "$IMAGE_REF" \
-  .
+if DIGEST="$(registry_digest)" && [[ -n "$DIGEST" ]]; then
+  # Tags are immutable by convention: never rebuild or overwrite one.
+  log "Already in the registry, skipping build and push"
+else
+  log "Configuring Docker credentials for ${HOST}"
+  gcloud auth configure-docker "$HOST" --quiet >/dev/null
 
-log "Pushing ${IMAGE_REF}"
-docker push "$IMAGE_REF"
+  log "Building ${IMAGE_REF} (${PLATFORM}, commit ${SHA})"
+  docker build \
+    --pull \
+    --platform "$PLATFORM" \
+    --label "org.opencontainers.image.revision=${SHA}" \
+    --label "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+    --tag "$IMAGE_REF" \
+    .
 
-# Ask the registry, not the local daemon, so the digest is what was stored.
-DIGEST="$(gcloud artifacts docker images describe "$IMAGE_REF" \
-  --format='value(image_summary.digest)')"
-[[ -n "$DIGEST" ]] || die "pushed, but could not read the digest of ${IMAGE_REF} from the registry"
+  log "Pushing ${IMAGE_REF}"
+  docker push "$IMAGE_REF"
 
-log "Pushed"
+  # Ask the registry, not the local daemon, so the digest is what was stored.
+  DIGEST="$(registry_digest || true)"
+  [[ -n "$DIGEST" ]] || die "pushed, but could not read the digest of ${IMAGE_REF} from the registry"
+  log "Pushed"
+fi
+
 echo "image:  ${IMAGE_REF}"
 echo "digest: ${REPO_PATH}@${DIGEST}"
 
