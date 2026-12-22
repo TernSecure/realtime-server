@@ -8,7 +8,7 @@ The TernSecure realtime service: presence and chat over Socket.IO. Apps connect 
 - Merging to `main` deploys to production through `.github/workflows/deploy.yml`, except when a merge only touches Markdown, `infra/` or `ci.yml`. Rollback: run that workflow by hand with an earlier `image_tag`.
 - `deploy/compose.prod.yml` is copied to the VM as `compose.yml`. New production services (e.g. Postgres) go in this file.
 - `deploy/remote-deploy.sh` is streamed over SSH and never stored on the VM. `deploy/setup-vm.sh` is one-time setup that the maintainer runs on the VM.
-- Apache on the VM proxies `realtime.ternsecure.com` to `127.0.0.1:3000`. Its config is only on the VM until VGT-143, and it forwards specific paths: an HTTP route outside `/api` needs a proxy rule there, so say so in the PR.
+- Apache on the VM proxies `realtime.ternsecure.com` to `127.0.0.1:3000`. Its site file is `deploy/apache/realtime.ternsecure.com.conf`, which the maintainer installs by hand. It forwards specific paths: an HTTP route outside `/api` needs a proxy rule there, so say so in the PR.
 - `infra/gcp/` is Terraform for GCP access. A GCP admin runs `plan` and `apply`; agents only edit the files and run `terraform validate`.
 
 ## Run and check
