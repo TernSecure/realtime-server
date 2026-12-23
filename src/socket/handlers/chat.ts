@@ -13,6 +13,7 @@ import {
   CLIENT_ADDITIONAL_DATA_PREFIX
 } from '../../types';
 import { scopeOf } from '../../scope';
+import { safeHandler } from '../safeHandler';
 import { RedisMessageStore } from '../messages/redisMessageStore';
 
 
@@ -30,16 +31,16 @@ export const handleChat = (
   const SUBSCRIPTION_TTL = 24 * 60 * 60; // 24 hours
 
 
-  socket.on('chat:subscribe_status', async () => {
+  socket.on('chat:subscribe_status', safeHandler('chat:subscribe_status', async () => {
     await redis.sadd(STATUS_SUBSCRIBERS_KEY, socketId);
     await redis.expire(STATUS_SUBSCRIBERS_KEY, SUBSCRIPTION_TTL);
     console.log(`Socket ${socketId} subscribed to status updates`);
-  });
+  }));
   
-  socket.on('chat:unsubscribe_status', async () => {
+  socket.on('chat:unsubscribe_status', safeHandler('chat:unsubscribe_status', async () => {
     await redis.srem(STATUS_SUBSCRIBERS_KEY, socketId);
     console.log(`Socket ${socketId} unsubscribed from status updates`);
-  });
+  }));
 
   const sendStatusUpdate = async (targetSocketId: string, messageId: string, status: string) => {
     const isSubscribed = await redis.sismember(STATUS_SUBSCRIBERS_KEY, targetSocketId);    
@@ -57,6 +58,8 @@ export const handleChat = (
     }
   };
     
+
+  const logStatusError = (error: unknown) => console.error('Status update failed:', error);
 
   const joinPrivateRoom = async (targetId: string): Promise<string> => {
     if (!userId || !targetId) {
@@ -131,7 +134,7 @@ export const handleChat = (
 };
 
   // Handle private message
-  socket.on('chat:private', async (rawData: any, callback?: (response: { 
+  socket.on('chat:private', safeHandler('chat:private', async (rawData: any, callback?: (response: { 
     success: boolean; 
     messageId?: string; 
     error?: string 
@@ -178,7 +181,7 @@ export const handleChat = (
 
       socket.emit('chat:message', messageData); //Always send the message to the sender
 
-      sendStatusUpdate(socketId, messageData.messageId, 'sent');
+      sendStatusUpdate(socketId, messageData.messageId, 'sent').catch(logStatusError);
 
       const recipientSocketsKey = `${scope}:${CLIENT_SOCKETS_PREFIX}${targetId}`;
       const recipientSockets = await redis.smembers(recipientSocketsKey);
@@ -198,7 +201,7 @@ export const handleChat = (
               //});
               if (received) {
                 console.log(`Message ${messageData.messageId} confirmed delivered to ${recipientSocketId}`);
-                sendStatusUpdate(socketId, messageData.messageId, 'delivered');
+                sendStatusUpdate(socketId, messageData.messageId, 'delivered').catch(logStatusError);
               } else {
                 console.log(`No delivery confirmation from ${recipientSocketId} for message ${messageData.messageId}`);
             }
@@ -221,9 +224,9 @@ export const handleChat = (
        // });
       //}
     }
-  });
+  }));
 
-  socket.on('chat:status', async (
+  socket.on('chat:status', safeHandler('chat:status', async (
     rawData: any,
     callback?: (response: { received: boolean }) => void
   ) => {
@@ -255,10 +258,10 @@ export const handleChat = (
       } catch (callbackError) {
         console.error('Error sending callback response:', callbackError);
       }
-  });
+  }));
 
 
-  socket.on('chat:conversations', async(
+  socket.on('chat:conversations', safeHandler('chat:conversations', async(
     rawData: any
   ) => {
     try {
@@ -300,7 +303,7 @@ export const handleChat = (
       error: 'Failed to fetch conversations'
     });
   }
-  });
+  }));
 
 {/*  socket.on('chat:messages', async (
     options: { 
@@ -355,7 +358,7 @@ export const handleChat = (
   }
 }); */}
 
-  socket.on('chat:messages', async (
+  socket.on('chat:messages', safeHandler('chat:messages', async (
   rawData: any,
   callback?: (response: {
     success: boolean;
@@ -424,10 +427,10 @@ export const handleChat = (
       error: 'Failed to fetch messages'
     });
   }
-  });
+  }));
 
 
-  socket.on('chat:profile_update', async (data: ClientMetaData) => {
+  socket.on('chat:profile_update', safeHandler('chat:profile_update', async (data: ClientMetaData) => {
     try {
       console.log('Received profile update:', data, 'for client:', userId);
 
@@ -440,7 +443,7 @@ export const handleChat = (
       console.error('Error updating client data:', error);
       socket.emit('chat:error', { message: 'Failed to update client data' });
     }
-  });
+  }));
 
   // Handle typing indicator within same scope
  // socket.on('chat:typing', async ({ targetId, isTyping }: { targetId: string; isTyping: boolean }) => {

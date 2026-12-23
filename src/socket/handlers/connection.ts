@@ -8,6 +8,7 @@ import {
 } from '../../types'
 import { getServerPublicKey, encryptMessage, decryptMessage } from '../../middleware';
 import { scopeOf } from '../../scope';
+import { safeHandler } from '../safeHandler';
 
 const SOCKET_MAP_TTL = 3431
 
@@ -23,7 +24,7 @@ function setupBinaryTransmission(socket: Socket<any, any, any, SocketData>) {
     return originalEmit.call(socket, 'binary', encryptMessage(clientPublicKey, event, args[0]), true);
   };
 
-  socket.on('binary', (data: Buffer | ArrayBuffer, isEncrypted: boolean) => {
+  socket.on('binary', safeHandler('binary', (data: Buffer | ArrayBuffer, isEncrypted: boolean) => {
     try {
       const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
       const message = isEncrypted ? decryptMessage(clientPublicKey, buffer) : JSON.parse(buffer.toString());
@@ -44,7 +45,7 @@ function setupBinaryTransmission(socket: Socket<any, any, any, SocketData>) {
     } catch (error) {
       console.error('Error processing binary message:', error);
     }
-  });
+  }));
 }
 
 export const handleConnection = (

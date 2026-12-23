@@ -7,6 +7,7 @@ The TernSecure realtime service: presence and chat over Socket.IO. Apps connect 
 - Clients sign in with a token from `POST /v1/tokens` (`src/api/tokens.ts`, contract in `README.md`). The Docker `HEALTHCHECK` depends on `src/routes/status.ts`.
 - Every Redis key and room must start with `scopeOf(...)` (`src/scope.ts`): it keeps apps and tenants apart.
 - The signing keys are in Secret Manager. Never print them or put them in a file.
+- Wrap every `socket.on` handler in `safeHandler` (`src/socket/safeHandler.ts`): an uncaught error in one stops the server for every app.
 - Merging to `main` deploys to production through `.github/workflows/deploy.yml`, except when a merge only touches Markdown, `infra/` or `ci.yml`. Rollback: run that workflow by hand with an earlier `image_tag`.
 - `deploy/compose.prod.yml` is copied to the VM as `compose.yml`. New production services go in this file.
 - `deploy/remote-deploy.sh` is streamed over SSH and never stored on the VM. `deploy/setup-vm.sh` is one-time setup that the maintainer runs on the VM.
