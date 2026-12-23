@@ -1,10 +1,5 @@
 import { Socket } from 'socket.io';
 
-export interface ClientInfo {
-  clientId: string;
-  apiKey: string;
-}
-
 export interface ClientMetaData {
   uid: string
   name?: string;
@@ -13,13 +8,12 @@ export interface ClientMetaData {
 }
 
 export interface SocketData {
-  clientId: string;
-  apiKey: string;
+  appId: string;
+  tenantId?: string;
+  userId: string;
   socketId: string;
-  sessionId: string;
-  clientPublicKey?: string;
-  serverPublicKey?: string;
-  encryptionReady?: boolean;
+  /** The client's half of the message encryption, base64. */
+  clientPublicKey: string;
 }
 
 export interface Presence {
@@ -43,12 +37,6 @@ export interface Notification {
   message: string;
   data: Record<string, any>;
   createdAt: string;
-}
-
-// Extend Socket type to include our custom properties
-export interface CustomSocket extends Socket {
-  clientId: string;
-  apiKey: string;
 }
 
 export interface PresenceUpdate {
@@ -112,7 +100,7 @@ export interface ServerToClientEvents {
   // 'chat:conversations_response': (data: { success: boolean; conversations?: any[]; hasMore?: boolean; error?: string; requestId?: string }) => void;
   'contact:list_response': (data: { success: boolean; contacts?: Contact[]; error?: string; requestId?: string }) => void;
 
-  'session': (data: { sessionId: string; serverPublicKey: string }) => void;
+  'session': (data: { serverPublicKey: string }) => void;
   'encryption:ready': () => void;
   'encrypted': (data: { event: string; data: string }) => void;
 
@@ -156,40 +144,12 @@ export type TypedSocket = Socket<
   SocketData
 >;
 
-export interface Session {
-  sessionId: string;
-  clientId: string;
-  apiKey?: string;
-  serverPublicKey?: string;
-  clientPublicKey?: string;
-  encryptionReady?: boolean;
-  connected: boolean;
-  createdAt?: number;
-  lastActive: number;
-  userAgent?: string;
-  ip?: string;
-  socketIds: string[];
-}
-
-export interface SessionStore {
-  findSession(sessionId: string): Promise<Session | null>;
-  findSessionByClientId(clientId: string): Promise<Session | null>;
-  saveSession(session: Session): Promise<void>;
-  createSession(session: Session): Promise<Session>;
-  updateConnection(session: Session): Promise<void>;
-  updateConnectionStatus(sessionId: string, socketId: string, connected: boolean): Promise<void>;
-  removeSocket(sessionId: string, socketId: string): Promise<boolean>;
-}
-
-
 export const SOCKET_MAP_PREFIX = 'socket:map:';
 export const CLIENT_SOCKETS_PREFIX = 'client:sockets:';
-export const API_KEY_CLIENTS_PREFIX = 'apikey:clients:';
+export const CLIENTS_KEY = 'clients';
 export const OFFLINE_MESSAGES_PREFIX = 'offline:messages:';
 export const CHAT_ROOMS_PREFIX = 'chat:rooms:';
 export const CLIENT_ADDITIONAL_DATA_PREFIX = 'client:data:';
-export const SESSION_PREFIX = 'socket:session:';
-export const CLIENT_SESSION_PREFIX = 'socket:client:';
 export const MESSAGES_PREFIX = 'messages:';
 export const MESSAGE_ID_PREFIX = 'message:id:';
 export const ROOM_MESSAGES_PREFIX = 'room:messages:';

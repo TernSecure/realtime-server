@@ -44,7 +44,8 @@ variable "github_ref" {
 
 variable "vm_service_account_email" {
   type        = string
-  description = "Service account already attached to the VM. It gets read access to the repository, so the VM can pull."
+  description = "Service account the VM used before realtime-vm@. It keeps image and backup access until the VM has moved; then unset this."
+  default     = null
 }
 
 variable "cleanup_policy_dry_run" {

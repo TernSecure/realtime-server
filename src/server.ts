@@ -3,7 +3,6 @@ import { createServer } from 'http';
 import express = require('express'); 
 import { Redis } from 'ioredis';
 import { createAdapter } from "@socket.io/redis-adapter";
-import { createSessionStore } from './socket/';
 import { 
   handlePresence,
   handleChat,
@@ -18,8 +17,9 @@ import type {
   TypedSocket,
 } from './types'
 import { socketMiddleware, initializeEncryption} from './middleware';
-//import { setupAuthRoutes } from './routes';
-import { setupAuthRoutes } from './api/auth';
+import { createTokenRoutes } from './api/tokens';
+import { createRateLimit } from './auth/rateLimit';
+import { loadSigningKeys } from './auth/signingKeys';
 import { createStatusRouter } from './routes/status';
 import { createDatabase } from './database';
 import { ADMIN_UI_ORIGIN, readAdminUiConfig, setupAdminUi } from './adminUi';
@@ -59,6 +59,10 @@ const parseIntEnv = (name: string, fallback: number): number => {
   return value;
 };
 
+// Per app. After a restart every client reconnects within a few seconds, so keep
+// the connection limit above the number of users an app has online.
+const TOKENS_PER_MINUTE = parseIntEnv('TOKENS_PER_MINUTE', 600);
+const CONNECTIONS_PER_MINUTE = parseIntEnv('CONNECTIONS_PER_MINUTE', 1200);
 const PORT = parseIntEnv('PORT', 3000);
 const SHUTDOWN_TIMEOUT_MS = parseIntEnv('SHUTDOWN_TIMEOUT_MS', 10000);
 const CORS_ORIGINS = process.env.CORS_ORIGINS?.trim()
@@ -75,6 +79,7 @@ interface ServerConfig {
   };
   connectionStateRecovery: {
     maxDisconnectionDuration: number;
+    skipMiddlewares: boolean;
   };
   pingTimeout: number;
   pingInterval: number;
@@ -86,29 +91,26 @@ const httpServer = createServer(app);
 const redisPub = new Redis(redisUrl);
 const redisSub = redisPub.duplicate();
 const database = createDatabase(databaseUrl);
-//const state = new SocketState();
+const signingKeys = loadSigningKeys();
 
 redisPub.on('error', (err) => {
   console.error('Redis Error:', err);
 });
 
-const sessionStore = createSessionStore({
-  type: 'redis',
-  redis: redisPub
-});
-
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-
-app.use('/api', (req, res, next) => {
-  console.log(`API Request: ${req.method} ${req.url}`);
-  next();
-});
-
-app.use('/api/auth', setupAuthRoutes(sessionStore));
+app.use(createTokenRoutes({
+  prisma: database.prisma,
+  redis: redisPub,
+  signingKeys,
+  allowToken: createRateLimit(redisPub, 'tokens', TOKENS_PER_MINUTE)
+}));
 app.use(createStatusRouter(database.isReady));
 
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  // A body that is not valid JSON or is too large; its content stays out of the logs.
+  if (err.status >= 400 && err.status < 500) {
+    res.status(err.status).json({ error: 'Invalid request body' });
+    return;
+  }
   console.error('Error:', err);
   res.status(500).json({ error: 'Internal Server Error' });
 });
@@ -127,14 +129,14 @@ const serverConfig: ServerConfig = {
   },
   connectionStateRecovery: {
     maxDisconnectionDuration: 2 * 60 * 1000,
+    // The default (true) would let a recovered connection skip the token check.
+    skipMiddlewares: false,
   },
   pingTimeout: 60000,
   pingInterval: 25000,
   connectTimeout: 10000
 };
 
-
-initializeEncryption(sessionStore, redisPub);
 
 const io = new Server<
   ClientToServerEvents,
@@ -151,7 +153,7 @@ if (adminUiConfig) {
 //const PRESENCE_TIMEOUT = 60000;
 
 
-io.use(socketMiddleware(sessionStore));
+io.use(socketMiddleware(signingKeys, createRateLimit(redisPub, 'connections', CONNECTIONS_PER_MINUTE)));
 
 
 const pendingDisconnects = new Set<Promise<void>>();
@@ -159,7 +161,7 @@ const pendingDisconnects = new Set<Promise<void>>();
 io.on("connection", (socket: Socket<TypedSocket>) => {
   console.log("Client connected:", socket.id);
 
-  const connectionHandler = handleConnection(io, socket, redisPub, sessionStore);
+  const connectionHandler = handleConnection(io, socket, redisPub);
   const presenceHandler = handlePresence(io, socket, redisPub);
   const chatHandler = handleChat(io, socket, redisPub);
   const contactHandler = handleContact(io, socket);
@@ -183,14 +185,12 @@ io.on("connection", (socket: Socket<TypedSocket>) => {
 
   const onDisconnect = async (reason: string) => {
     console.log('Client disconnected:', socket.id, reason);
-    const session = await sessionStore.findSession(socket.data.sessionId);
 
     // A server shutdown is treated like a dropped connection: clients reconnect
-    // to the next instance, so presence and sessions are kept (as before, when
+    // to the next instance, so presence is kept (as before, when
     // the process was killed without cleanup).
     if (reason === 'transport close' || reason === 'ping timeout' || reason === 'server shutting down') {
       await Promise.all([
-        sessionStore.updateConnectionStatus(socket.data.sessionId, socket.id, false),
         presenceHandler.cleanup(false),
         chatHandler.cleanup()
       ]);
@@ -210,9 +210,19 @@ io.on("connection", (socket: Socket<TypedSocket>) => {
 });
 
 
-httpServer.listen(PORT, () => {
-  logNetworkAddresses(PORT);
-});
+// Nothing is served before the signing keys and the encryption key pair are loaded.
+Promise.all([signingKeys, initializeEncryption(redisPub)]).then(
+  () => {
+    if (shuttingDown) return;
+    httpServer.listen(PORT, () => {
+      logNetworkAddresses(PORT);
+    });
+  },
+  (error: Error) => {
+    console.error('Startup failed:', error.message);
+    process.exit(1);
+  }
+);
 
 let shuttingDown = false;
 

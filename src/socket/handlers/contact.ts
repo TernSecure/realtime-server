@@ -20,10 +20,10 @@ interface ContactListResponse {
 /**
  * Fetch contacts from the API
  */
-async function fetchContactsFromAPI(clientId: string, options?: ContactListOptions): Promise<ContactListResponse> {
+async function fetchContactsFromAPI(userId: string, options?: ContactListOptions): Promise<ContactListResponse> {
     try {
         const url = new URL(`${API_BASE_URL}${CONTACT_ENDPOINT}`);
-        url.searchParams.append('uid', clientId);
+        url.searchParams.append('uid', userId);
 
         if (options?.limit) {
             url.searchParams.append('limit', options.limit.toString());
@@ -86,9 +86,9 @@ export const handleContact = (
     io: Server,
     socket: Socket<any, any, any, SocketData>
 ) => {
-    const { clientId, socketId } = socket.data;
+    const { userId } = socket.data;
 
-    console.log(`Contact handler initialized for client: ${clientId}`);
+    console.log(`Contact handler initialized for client: ${userId}`);
 
     /**
      * Handle contact:list event
@@ -102,11 +102,11 @@ export const handleContact = (
             // Handle both direct options and wrapped data (for encryption support)
             const options: ContactListOptions | undefined = rawData?.data ? rawData.data : rawData;
 
-            console.log(`Contact list requested by ${clientId}`, options);
+            console.log(`Contact list requested by ${userId}`, options);
 
-            const response = await fetchContactsFromAPI(clientId, options);
+            const response = await fetchContactsFromAPI(userId, options);
 
-            console.log(`Contact list response for ${clientId}:`, {
+            console.log(`Contact list response for ${userId}:`, {
                 success: response.success,
                 contactCount: response.contacts?.length || 0,
                 error: response.error,
@@ -140,7 +140,7 @@ export const handleContact = (
      * Cleanup function (for consistency with other handlers)
      */
     const cleanup = async () => {
-        console.log(`Cleaning up contact handler for client: ${clientId}`);
+        console.log(`Cleaning up contact handler for client: ${userId}`);
     };
 
     return {

@@ -18,18 +18,18 @@ export class RedisMessageStore {
 
   /**
  * Save a message to Redis with optimizations for high message volume
- * @param apiKey The API key for namespacing
+ * @param scope The app and tenant prefix (scopeOf)
  * @param message The message to save
  * @param ttl Optional TTL in seconds (defaults to 24 hours)
  */
 
-  async saveMessage(apiKey: string, message: ChatMessage, ttl: number = MESSAGE_TTL): Promise<void> {
+  async saveMessage(scope: string, message: ChatMessage, ttl: number = MESSAGE_TTL): Promise<void> {
     // Use pipeline to reduce network round-trips
     const pipeline = this.redis.pipeline();
     
     // Store message in a hash by room with message ID as field
     // This reduces the number of Redis keys and improves memory efficiency
-    const roomMessagesKey = `${apiKey}:room:messages:data:${message.roomId}`;
+    const roomMessagesKey = `${scope}:room:messages:data:${message.roomId}`;
     pipeline.hset(
       roomMessagesKey,
       message.messageId,
@@ -39,13 +39,13 @@ export class RedisMessageStore {
     
     // Add message ID to the room's sorted set with timestamp as score
     // This maintains chronological ordering for efficient retrieval
-    const roomIndexKey = `${apiKey}:room:messages:index:${message.roomId}`;
+    const roomIndexKey = `${scope}:room:messages:index:${message.roomId}`;
     const timestamp = new Date(message.timestamp).getTime();
     pipeline.zadd(roomIndexKey, timestamp, message.messageId);
     pipeline.expire(roomIndexKey, ttl);
     
     // Update room metadata (message count, last activity)
-    const roomMetaKey = `${apiKey}:room:meta:${message.roomId}`;
+    const roomMetaKey = `${scope}:room:meta:${message.roomId}`;
     pipeline.hincrby(roomMetaKey, 'messageCount', 1);
     pipeline.hset(roomMetaKey, 'lastActivity', timestamp.toString());
     pipeline.expire(roomMetaKey, ttl);
@@ -53,13 +53,13 @@ export class RedisMessageStore {
     // Update user's active conversations list
     // This helps build the chat history UI efficiently
     if (message.fromId) {
-      const senderConversationsKey = `${apiKey}:user:conversations:${message.fromId}`;
+      const senderConversationsKey = `${scope}:user:conversations:${message.fromId}`;
       pipeline.zadd(senderConversationsKey, timestamp, message.roomId);
       pipeline.expire(senderConversationsKey, ttl);
     }
     
     if (message.toId) {
-      const recipientConversationsKey = `${apiKey}:user:conversations:${message.toId}`;
+      const recipientConversationsKey = `${scope}:user:conversations:${message.toId}`;
       pipeline.zadd(recipientConversationsKey, timestamp, message.roomId);
       pipeline.expire(recipientConversationsKey, ttl);
     }
@@ -71,14 +71,14 @@ export class RedisMessageStore {
 
   /**
    * Delete a message
-   * @param apiKey The API key for namespacing
+   * @param scope The app and tenant prefix (scopeOf)
    * @param messageId The message ID
    * @param roomId The room ID
    */
-  async deleteMessage(apiKey: string, messageId: string, roomId: string): Promise<void> {
-    const messageKey = `${apiKey}:${MESSAGE_ID_PREFIX}${messageId}`;
-    const roomKey = `${apiKey}:${ROOM_MESSAGES_PREFIX}${roomId}`;
-    const deliveryKey = `${apiKey}:${DELIVERY_STATUS_PREFIX}${messageId}`;
+  async deleteMessage(scope: string, messageId: string, roomId: string): Promise<void> {
+    const messageKey = `${scope}:${MESSAGE_ID_PREFIX}${messageId}`;
+    const roomKey = `${scope}:${ROOM_MESSAGES_PREFIX}${roomId}`;
+    const deliveryKey = `${scope}:${DELIVERY_STATUS_PREFIX}${messageId}`;
     
     // Remove message from storage
     await this.redis.del(messageKey);
@@ -93,13 +93,13 @@ export class RedisMessageStore {
 
   /**
    * Get messages for a room with pagination support
-   * @param apiKey The API key for namespacing
+   * @param scope The app and tenant prefix (scopeOf)
    * @param roomId The room ID
    * @param options Pagination options
    * @returns Array of messages
    */
   async getMessages(
-    apiKey: string, 
+    scope: string, 
     roomId: string, 
     options: { 
       limit?: number; 
@@ -110,7 +110,7 @@ export class RedisMessageStore {
     const { limit = 50, before = null, after = null } = options;
     
     // Get the index of messages in this room
-    const roomIndexKey = `${apiKey}:room:messages:index:${roomId}`;
+    const roomIndexKey = `${scope}:room:messages:index:${roomId}`;
     
     let messageIds: string[] = [];
     let startScore = '-inf';
@@ -118,7 +118,7 @@ export class RedisMessageStore {
     
     // If we're paginating before a message, get its timestamp
     if (before) {
-      const beforeMsg = await this.getMessageById(apiKey, roomId, before);
+      const beforeMsg = await this.getMessageById(scope, roomId, before);
       if (beforeMsg) {
         endScore = '(' + new Date(beforeMsg.timestamp).getTime().toString();
       }
@@ -126,7 +126,7 @@ export class RedisMessageStore {
     
     // If we're paginating after a message, get its timestamp
     if (after) {
-      const afterMsg = await this.getMessageById(apiKey, roomId, after);
+      const afterMsg = await this.getMessageById(scope, roomId, after);
       if (afterMsg) {
         startScore = '(' + new Date(afterMsg.timestamp).getTime().toString();
       }
@@ -160,7 +160,7 @@ export class RedisMessageStore {
     }
     
     // Get all messages in a single operation
-    const roomMessagesKey = `${apiKey}:room:messages:data:${roomId}`;
+    const roomMessagesKey = `${scope}:room:messages:data:${roomId}`;
     const messageData = await this.redis.hmget(
       roomMessagesKey,
       ...messageIds
@@ -187,13 +187,13 @@ export class RedisMessageStore {
 
   /**
    * Get a specific message by ID
-   * @param apiKey The API key for namespacing
+   * @param scope The app and tenant prefix (scopeOf)
    * @param roomId The room ID
    * @param messageId The message ID
    * @returns The message or null if not found
    */
-  async getMessageById(apiKey: string, roomId: string, messageId: string): Promise<ChatMessage | null> {
-    const roomMessagesKey = `${apiKey}:room:messages:data:${roomId}`;
+  async getMessageById(scope: string, roomId: string, messageId: string): Promise<ChatMessage | null> {
+    const roomMessagesKey = `${scope}:room:messages:data:${roomId}`;
     const messageJson = await this.redis.hget(roomMessagesKey, messageId);
     
     if (!messageJson) {
@@ -210,13 +210,13 @@ export class RedisMessageStore {
 
   /**
    * Get recent conversations for a user
-   * @param apiKey The API key for namespacing
+   * @param scope The app and tenant prefix (scopeOf)
    * @param userId The user ID
    * @param limit Maximum number of conversations to return
    * @returns Array of conversation data with last message
    */
   async getRecentConversations(
-    apiKey: string, 
+    scope: string, 
     userId: string, 
     limit: number = 20
   ): Promise<Array<{
@@ -227,7 +227,7 @@ export class RedisMessageStore {
     otherUserId: string;
   }>> {
     // Get room meta keys that contain this user's ID
-    const roomMetaPattern = `${apiKey}:room:meta:*${userId}*`;
+    const roomMetaPattern = `${scope}:room:meta:*${userId}*`;
     const roomMetaKeys = await this.redis.keys(roomMetaPattern);
     
     if (!roomMetaKeys.length) {
@@ -236,7 +236,7 @@ export class RedisMessageStore {
     
     // Get activity timestamps for sorting
     const roomData = await Promise.all(roomMetaKeys.map(async (metaKey) => {
-      const roomId = metaKey.replace(`${apiKey}:room:meta:`, '');
+      const roomId = metaKey.replace(`${scope}:room:meta:`, '');
       const meta = await this.redis.hgetall(metaKey);
       return {
         roomId,
@@ -261,11 +261,11 @@ export class RedisMessageStore {
       const otherUserId = user1 === userId ? user2 : user1;
       
       // Get room metadata
-      const roomMetaKey = `${apiKey}:room:meta:${roomId}`;
+      const roomMetaKey = `${scope}:room:meta:${roomId}`;
       const meta = await this.redis.hgetall(roomMetaKey);
       
       // Get last message
-      const lastMessage = await this.getMessages(apiKey, roomId, { limit: 1 });
+      const lastMessage = await this.getMessages(scope, roomId, { limit: 1 });
       
       return {
         roomId,

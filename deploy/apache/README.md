@@ -1,6 +1,6 @@
 # Apache on the realtime-server VM
 
-`realtime.ternsecure.com.conf` is the Apache site for `https://realtime.ternsecure.com`. It terminates TLS and proxies `/socket.io`, `/api` and `/status` to the container on `127.0.0.1:3000`. Every other path returns 404: a new public route needs a rule here.
+`realtime.ternsecure.com.conf` is the Apache site for `https://realtime.ternsecure.com`. It terminates TLS and proxies `/socket.io`, `/v1`, `/.well-known/jwks.json`, `/api` and `/status` to the container on `127.0.0.1:3000`. Every other path returns 404: a new public route needs a rule here.
 
 This file is the source of truth, but nothing installs it automatically: the deploy workflow doesn't touch Apache, and the file isn't in the Docker image. After a change is merged, apply it on the VM by hand.
 
@@ -54,7 +54,8 @@ curl -s 'https://realtime.ternsecure.com/socket.io/?EIO=4&transport=polling'   #
 curl -si --http1.1 --max-time 3 -H 'Connection: Upgrade' -H 'Upgrade: websocket' \
   -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' \
   'https://realtime.ternsecure.com/socket.io/?EIO=4&transport=websocket' | head -1   # HTTP/1.1 101 Switching Protocols
-curl -sI https://realtime.ternsecure.com/api/auth | grep -i x-powered-by       # Express
+curl -s https://realtime.ternsecure.com/.well-known/jwks.json                  # {"keys":[...]}
+curl -si -X POST https://realtime.ternsecure.com/v1/tokens | grep -E '^HTTP|error'   # 401, {"error":"Invalid app secret"}
 curl -sI http://realtime.ternsecure.com/status | head -1                       # 301
 sudo certbot renew --dry-run
 sudo tail /var/log/apache2/realtime-error.log                                  # no proxy errors

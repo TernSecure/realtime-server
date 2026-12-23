@@ -4,11 +4,13 @@ The TernSecure realtime service: presence and chat over Socket.IO. Apps connect 
 
 ## Things the code doesn't make obvious
 
-- The auth routes in use are in `src/api/auth/`. `src/routes/` is older code; only `status.ts` is mounted, and the Docker `HEALTHCHECK` depends on it.
+- Clients sign in with a token from `POST /v1/tokens` (`src/api/tokens.ts`, contract in `README.md`). The Docker `HEALTHCHECK` depends on `src/routes/status.ts`.
+- Every Redis key and room must start with `scopeOf(...)` (`src/scope.ts`): it keeps apps and tenants apart.
+- The signing keys are in Secret Manager. Never print them or put them in a file.
 - Merging to `main` deploys to production through `.github/workflows/deploy.yml`, except when a merge only touches Markdown, `infra/` or `ci.yml`. Rollback: run that workflow by hand with an earlier `image_tag`.
 - `deploy/compose.prod.yml` is copied to the VM as `compose.yml`. New production services go in this file.
 - `deploy/remote-deploy.sh` is streamed over SSH and never stored on the VM. `deploy/setup-vm.sh` is one-time setup that the maintainer runs on the VM.
-- Apache on the VM proxies `realtime.ternsecure.com` to `127.0.0.1:3000`. Its site file is `deploy/apache/realtime.ternsecure.com.conf`, which the maintainer installs by hand. It forwards specific paths: an HTTP route outside `/api` needs a proxy rule there, so say so in the PR.
+- Apache on the VM proxies `realtime.ternsecure.com` to `127.0.0.1:3000`. Its site file is `deploy/apache/realtime.ternsecure.com.conf`, which the maintainer installs by hand. It forwards specific paths: an HTTP route outside `/v1` needs a proxy rule there, so say so in the PR.
 - Postgres holds only this service's data (`ternsecure_realtime`). The `vogat` database on the same VM is separate: never point `DATABASE_URL` at it.
 - The Prisma CLI, schema and migrations are their own package in `prisma/`, so the CLI stays out of the server's production dependencies. A deploy runs the migrations before it switches the server, and a rollback does not undo them: add first, remove in a later release.
 - `deploy/backup-postgres.sh` is installed on the VM by `deploy/setup-vm.sh`; a change to it needs that script run again.
@@ -16,7 +18,7 @@ The TernSecure realtime service: presence and chat over Socket.IO. Apps connect 
 
 ## Run and check
 
-- Node 24 or later. `npm install && npm install --prefix prisma`, then `npm run dev`. Needs `REDIS_URL` and `DATABASE_URL` in `.env` (local or disposable only). Optional: `PORT`, `CORS_ORIGINS` (comma-separated), `SHUTDOWN_TIMEOUT_MS`, `API_BASE_URL`, `ADMIN_UI_*` (see `README.md`).
+- Node 24 or later. `npm install && npm install --prefix prisma`, then `npm run dev`. Needs `REDIS_URL`, `DATABASE_URL` (local or disposable only) and `SIGNING_KEYS=generate` in `.env`. Optional: `PORT`, `TOKENS_PER_MINUTE`, `CONNECTIONS_PER_MINUTE`, `CORS_ORIGINS` (comma-separated), `SHUTDOWN_TIMEOUT_MS`, `API_BASE_URL`, `ADMIN_UI_*` (see `README.md`).
 - `docker compose up --build`: runs the server from the `Dockerfile` on port 3000 with a local Redis and Postgres, migrations applied.
 - There is no lint and no test suite. Run `npm run build` once before every PR, and `shellcheck` on any script you changed. CI runs both, plus a Docker build.
 - Don't repeat checks that passed or add benchmarks unless asked. For a risky change (auth, encryption, sessions, shutdown, deploy) or a bug that's hard to reproduce, check as much as you need to.
