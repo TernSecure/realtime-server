@@ -2,7 +2,8 @@
 #   - Artifact Registry repository policies (immutable tags, cleanup)
 #   - Workload Identity Federation: GitHub Actions on main signs in without a key
 #   - realtime-ci@: pushes images, nothing else
-#   - the VM's existing service account: pulls images, nothing else
+#   - the VM's existing service account: pulls images, adds database backups
+#   - Cloud Storage bucket for the daily Postgres backups (VGT-129)
 
 data "google_project" "this" {}
 
@@ -11,6 +12,7 @@ locals {
     "artifactregistry.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
+    "storage.googleapis.com",
     "sts.googleapis.com",
   ]
 }
@@ -126,11 +128,43 @@ resource "google_artifact_registry_repository_iam_member" "ci_writer" {
   member     = google_service_account.ci.member
 }
 
-# ---- VM: pull only ----
+# ---- VM: pull images ----
 
 resource "google_artifact_registry_repository_iam_member" "vm_reader" {
   location   = google_artifact_registry_repository.realtime.location
   repository = google_artifact_registry_repository.realtime.name
   role       = "roles/artifactregistry.reader"
   member     = "serviceAccount:${var.vm_service_account_email}"
+}
+
+# ---- Postgres backups ----
+
+resource "google_storage_bucket" "backups" {
+  name     = coalesce(var.backup_bucket, "${var.project_id}-realtime-backups")
+  location = var.region
+
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+
+  lifecycle_rule {
+    condition {
+      age = var.backup_retention_days
+    }
+    action {
+      type = "Delete"
+    }
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+# Creator, not admin: this role can add backups but not read, replace or delete them.
+resource "google_storage_bucket_iam_member" "vm_backup_writer" {
+  bucket = google_storage_bucket.backups.name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${var.vm_service_account_email}"
 }

@@ -20,7 +20,8 @@ import type {
 import { socketMiddleware, initializeEncryption} from './middleware';
 //import { setupAuthRoutes } from './routes';
 import { setupAuthRoutes } from './api/auth';
-import statusRouter from './routes/status';
+import { createStatusRouter } from './routes/status';
+import { createDatabase } from './database';
 import { ADMIN_UI_ORIGIN, readAdminUiConfig, setupAdminUi } from './adminUi';
 import dotenv from 'dotenv';
 
@@ -31,6 +32,12 @@ const redisUrl = process.env.REDIS_URL;
 
 if (!redisUrl) {
   throw new Error('redis url is not defined in the environment variables');
+}
+
+const databaseUrl = process.env.DATABASE_URL;
+
+if (!databaseUrl) {
+  throw new Error('DATABASE_URL is not defined in the environment variables');
 }
 
 const adminUiConfig = readAdminUiConfig();
@@ -78,6 +85,7 @@ const app = express();
 const httpServer = createServer(app);
 const redisPub = new Redis(redisUrl);
 const redisSub = redisPub.duplicate();
+const database = createDatabase(databaseUrl);
 //const state = new SocketState();
 
 redisPub.on('error', (err) => {
@@ -98,7 +106,7 @@ app.use('/api', (req, res, next) => {
 });
 
 app.use('/api/auth', setupAuthRoutes(sessionStore));
-app.use(statusRouter);
+app.use(createStatusRouter(database.isReady));
 
 app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
   console.error('Error:', err);
@@ -224,7 +232,7 @@ const shutdown = (signal: NodeJS.Signals) => {
   // alone would wait for live WebSockets forever.
   io.close(async () => {
     await Promise.allSettled([...pendingDisconnects]);
-    await Promise.allSettled([redisPub.quit(), redisSub.quit()]);
+    await Promise.allSettled([redisPub.quit(), redisSub.quit(), database.prisma.$disconnect()]);
     console.log('Server closed');
     process.exit(0);
   });

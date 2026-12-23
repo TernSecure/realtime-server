@@ -4,6 +4,8 @@
 # deploy/remote-deploy.sh there. Apache on the VM terminates TLS for
 # realtime.ternsecure.com and proxies to 127.0.0.1:3000.
 # Production uses the hosted Redis, so there is no Redis service here.
+# Postgres holds only this service's database. It publishes no port: only containers
+# on this compose network can reach it.
 #
 # Variables used for interpolation (from the shell or the .env next to this file):
 #   IMAGE_TAG         required: the image tag (git SHA) to run
@@ -11,6 +13,7 @@
 #   BIND_ADDRESS      host address to publish on (default 127.0.0.1: only the local proxy can reach it)
 #   HOST_PORT         host port (default 3000)
 #   PORT              port the server listens on inside the container (default 3000)
+#   POSTGRES_PASSWORD required: used once, when the postgres-data volume is created
 name: ternsecure-ws
 
 services:
@@ -18,6 +21,9 @@ services:
     image: ${IMAGE_REPOSITORY:-northamerica-northeast1-docker.pkg.dev/dev-coffeeconnect-v1/ternsecure-realtime-server-docker/realtime-server}:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: unless-stopped
     env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
     ports:
       - "${BIND_ADDRESS:-127.0.0.1}:${HOST_PORT:-3000}:${PORT:-3000}"
     # Must stay above SHUTDOWN_TIMEOUT_MS (default 10000) so open sockets close before SIGKILL.
@@ -27,3 +33,29 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+
+  postgres:
+    # Keep the major and the Debian release: changing either needs a dump and restore or a reindex.
+    image: postgres:17-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ternsecure_realtime
+      POSTGRES_DB: ternsecure_realtime
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      # -h: the temporary server that runs during the first start listens on the socket only.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "ternsecure_realtime", "-d", "ternsecure_realtime"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    stop_grace_period: 60s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+volumes:
+  postgres-data:

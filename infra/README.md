@@ -9,15 +9,16 @@ Terraform for the GCP side of realtime-server ([VGT-141](https://lifesprintcare.
 | Artifact Registry `ternsecure-realtime-server-docker` (imported, created by hand) | Immutable tags; cleanup keeps the newest 20 versions and deletes the rest after 14 days. Cannot be destroyed from Terraform. |
 | Workload Identity pool `github-actions`, provider `realtime-server` | GitHub Actions gets a short-lived GCP token. Only `TernSecure/realtime-server` (by numeric ID) on `refs/heads/main` is accepted. |
 | Service account `realtime-ci@` | Pushes images: `artifactregistry.writer` on this repository only. No keys. |
-| VM's existing service account | Pulls images: `artifactregistry.reader` on this repository only. |
-| APIs | Artifact Registry, IAM, IAM Credentials, STS. |
+| VM's existing service account | Pulls images: `artifactregistry.reader` on this repository only. Adds backups: `storage.objectCreator` on the backup bucket only. If the account also has a broad project role (such as Editor), that role still applies. |
+| Cloud Storage bucket `dev-coffeeconnect-v1-realtime-backups` | Daily Postgres backups, deleted after 14 days. Not public. Cannot be destroyed from Terraform. |
+| APIs | Artifact Registry, IAM, IAM Credentials, STS, Cloud Storage. |
 
 Not managed here: the VM itself, its firewall rules, Redis.
 
 ## Requirements
 
 - Terraform 1.11 or later.
-- A GCP admin on `dev-coffeeconnect-v1`, signed in with `gcloud auth application-default login`. Owner works; least privilege is Artifact Registry Admin, Workload Identity Pool Admin, Service Account Admin, Service Usage Admin and Storage Admin (state bucket).
+- A GCP admin on `dev-coffeeconnect-v1`, signed in with `gcloud auth application-default login`. Owner works; least privilege is Artifact Registry Admin, Workload Identity Pool Admin, Service Account Admin, Service Usage Admin and Storage Admin (state and backup buckets).
 
 ## First time only: state bucket
 

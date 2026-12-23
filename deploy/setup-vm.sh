@@ -2,22 +2,29 @@
 # One-time setup of the realtime-server VM for container deploys. Run it ON
 # THE VM as root; it is idempotent, so running it again is safe.
 #
-#   sudo bash setup-vm.sh <deploy user> [deploy dir]
+#   sudo bash setup-vm.sh <deploy user> [deploy dir] [backup bucket]
+#
+# Copy deploy/backup-postgres.sh to the VM too, in the same directory.
 #
 #   deploy user  the SSH user the workflow logs in as (GitHub secret SERVER_USER)
 #   deploy dir   where compose.yml and .env live (default /opt/ternsecure-ws,
 #                must match the GitHub variable DEPLOY_DIR if you change it)
+#   backup bucket  where the daily database dump goes (default
+#                dev-coffeeconnect-v1-realtime-backups, created by infra/gcp)
 #
 # It installs Docker Engine and the compose plugin from Docker's apt repository
 # (Debian or Ubuntu), enables Docker at boot, lets the deploy user run docker,
-# creates the deploy directory, and checks that the VM can pull from
-# Artifact Registry. It does not touch the running ternsecure-ws service,
+# creates the deploy directory, installs the daily Postgres backup (a systemd
+# timer), and checks that the VM can pull from Artifact Registry and write to
+# Cloud Storage. It does not touch the running ternsecure-ws service,
 # Apache or the firewall.
 
 set -euo pipefail
 
-DEPLOY_USER="${1:?usage: sudo bash setup-vm.sh <deploy user> [deploy dir]}"
+DEPLOY_USER="${1:?usage: sudo bash setup-vm.sh <deploy user> [deploy dir] [backup bucket]}"
 DEPLOY_DIR="${2:-/opt/ternsecure-ws}"
+BACKUP_BUCKET="${3:-dev-coffeeconnect-v1-realtime-backups}"
+BACKUP_SCRIPT="$(dirname "${BASH_SOURCE[0]}")/backup-postgres.sh"
 
 die() { echo "error: $*" >&2; exit 1; }
 log() { printf '\n==> %s\n' "$*"; }
@@ -25,6 +32,8 @@ warn() { echo "warning: $*" >&2; }
 
 [[ $EUID -eq 0 ]] || die "run as root (sudo)"
 id "$DEPLOY_USER" >/dev/null 2>&1 || die "user $DEPLOY_USER does not exist"
+[[ -f "$BACKUP_SCRIPT" ]] || die "$BACKUP_SCRIPT is missing; copy deploy/backup-postgres.sh next to this script"
+[[ "$BACKUP_BUCKET" =~ ^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$ ]] || die "invalid bucket name: $BACKUP_BUCKET"
 
 # shellcheck source=/dev/null
 . /etc/os-release
@@ -59,6 +68,35 @@ usermod -aG docker "$DEPLOY_USER"
 log "Creating ${DEPLOY_DIR}"
 install -d -m 0750 -o "$DEPLOY_USER" -g "$DEPLOY_USER" "$DEPLOY_DIR"
 
+log "Installing the daily Postgres backup (to gs://${BACKUP_BUCKET})"
+install -m 0755 -o root -g root "$BACKUP_SCRIPT" /usr/local/sbin/ternsecure-realtime-backup
+cat > /etc/systemd/system/ternsecure-realtime-backup.service <<EOF
+[Unit]
+Description=Back up the realtime-server database to Cloud Storage
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+Environment=BACKUP_BUCKET=${BACKUP_BUCKET}
+ExecStart=/usr/local/sbin/ternsecure-realtime-backup
+EOF
+cat > /etc/systemd/system/ternsecure-realtime-backup.timer <<EOF
+[Unit]
+Description=Daily realtime-server database backup
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+RandomizedDelaySec=15m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+systemctl daemon-reload
+systemctl enable --now ternsecure-realtime-backup.timer
+
 log "Checking the VM's service account and scopes"
 md='http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default'
 if email="$(curl -fsS -H 'Metadata-Flavor: Google' "$md/email" 2>/dev/null)"; then
@@ -69,6 +107,12 @@ if email="$(curl -fsS -H 'Metadata-Flavor: Google' "$md/email" 2>/dev/null)"; th
   else
     warn "the VM's access scopes do not allow pulling from Artifact Registry."
     warn "Stop the VM and set scopes to cloud-platform (or add devstorage.read_only)."
+  fi
+  if grep -qE 'auth/(cloud-platform|devstorage\.read_write|devstorage\.full_control)$' <<<"$scopes"; then
+    echo "scopes: allow writing backups to Cloud Storage"
+  else
+    warn "the VM's access scopes do not allow writing to Cloud Storage: backups will fail."
+    warn "Stop the VM and set scopes to cloud-platform (or add devstorage.read_write)."
   fi
 else
   warn "no service account attached to this VM: it cannot pull from Artifact Registry"

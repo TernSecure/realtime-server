@@ -7,7 +7,9 @@
 #                         DEPLOY_DIR       (optional, default /opt/ternsecure-ws)
 #   repository secrets    SERVER_HOST, SERVER_USER, SSH_DEPLOY_PRIVATE_KEY
 #   environment production
-#     secret              REDIS_URL
+#     secrets             REDIS_URL, POSTGRES_PASSWORD (letters and digits, 32 or more)
+#     secret (optional)   DATABASE_URL, only for a database outside the VM; by default it is
+#                         built from POSTGRES_PASSWORD
 #     variables           CORS_ORIGINS, API_BASE_URL, SHUTDOWN_TIMEOUT_MS (all optional)
 #     admin UI (optional) variables ADMIN_UI_ENABLED, ADMIN_UI_MODE;
 #                         secrets ADMIN_UI_USERNAME, ADMIN_UI_PASSWORD_HASH (required when enabled)
@@ -117,6 +119,8 @@ jobs:
       - name: Write .env
         env:
           REDIS_URL: ${{ secrets.REDIS_URL }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
           API_BASE_URL: ${{ vars.API_BASE_URL }}
           SHUTDOWN_TIMEOUT_MS: ${{ vars.SHUTDOWN_TIMEOUT_MS }}
@@ -126,6 +130,10 @@ jobs:
           ADMIN_UI_PASSWORD_HASH: ${{ secrets.ADMIN_UI_PASSWORD_HASH }}
         run: |
           [[ -n "$REDIS_URL" ]] || { echo "::error::secret REDIS_URL is missing in the production environment"; exit 1; }
+          # Letters and digits only: the password goes into a URL and a compose .env.
+          [[ "$POSTGRES_PASSWORD" =~ ^[A-Za-z0-9]{32,}$ ]] || { echo "::error::secret POSTGRES_PASSWORD is missing, shorter than 32, or has characters other than letters and digits"; exit 1; }
+          [[ "$DATABASE_URL" != *"'"* ]] || { echo "::error::secret DATABASE_URL must not contain a single quote"; exit 1; }
+          DATABASE_URL="${DATABASE_URL:-postgresql://ternsecure_realtime:${POSTGRES_PASSWORD}@postgres:5432/ternsecure_realtime}"
           if [[ "$ADMIN_UI_ENABLED" == "true" ]]; then
             [[ "$ADMIN_UI_USERNAME" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "::error::secret ADMIN_UI_USERNAME is missing or has characters other than letters, digits and . _ @ -"; exit 1; }
             # shellcheck disable=SC2016 # a literal pattern, nothing to expand
@@ -135,6 +143,8 @@ jobs:
           umask 077
           {
             printf 'REDIS_URL=%s\n' "$REDIS_URL"
+            printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD"
+            printf "DATABASE_URL='%s'\n" "$DATABASE_URL"
             for name in CORS_ORIGINS API_BASE_URL SHUTDOWN_TIMEOUT_MS; do
               if [[ -n "${!name}" ]]; then printf '%s=%s\n' "$name" "${!name}"; fi
             done

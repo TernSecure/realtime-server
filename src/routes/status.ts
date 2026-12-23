@@ -1,9 +1,15 @@
 import { Router, Request, Response } from 'express';
 
-const router = Router();
+export const createStatusRouter = (isDatabaseReady: () => Promise<boolean>) => {
+  const router = Router();
 
-router.get('/status', (req: Request, res: Response) => {
-  res.json({ status: 'Server is running' });
-});
+  router.get('/status', async (req: Request, res: Response) => {
+    if (await isDatabaseReady()) {
+      res.json({ status: 'Server is running' });
+    } else {
+      res.status(503).json({ status: 'Database is unavailable' });
+    }
+  });
 
-export default router;
+  return router;
+};
