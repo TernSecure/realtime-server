@@ -8,6 +8,11 @@ services:
       PORT: "3000"
       SHUTDOWN_TIMEOUT_MS: "10000"
       # CORS_ORIGINS: http://localhost:3000,http://localhost:5173
+      # Admin UI, off by default (see README.md). Write each $ in the hash as $$ here.
+      # ADMIN_UI_ENABLED: "true"
+      # ADMIN_UI_MODE: development
+      # ADMIN_UI_USERNAME:
+      # ADMIN_UI_PASSWORD_HASH:
     ports:
       - "3000:3000"
     depends_on:

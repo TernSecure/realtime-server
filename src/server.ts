@@ -1,7 +1,6 @@
 import { Server, Socket } from 'socket.io';
 import { createServer } from 'http';
 import express = require('express'); 
-import { instrument } from '@socket.io/admin-ui';
 import { Redis } from 'ioredis';
 import { createAdapter } from "@socket.io/redis-adapter";
 import { createSessionStore } from './socket/';
@@ -22,6 +21,7 @@ import { socketMiddleware, initializeEncryption} from './middleware';
 //import { setupAuthRoutes } from './routes';
 import { setupAuthRoutes } from './api/auth';
 import statusRouter from './routes/status';
+import { ADMIN_UI_ORIGIN, readAdminUiConfig, setupAdminUi } from './adminUi';
 import dotenv from 'dotenv';
 
 dotenv.config();
@@ -33,11 +33,13 @@ if (!redisUrl) {
   throw new Error('redis url is not defined in the environment variables');
 }
 
+const adminUiConfig = readAdminUiConfig();
+
 const DEFAULT_CORS_ORIGINS = [
   "http://localhost:3000",
   "http://10.162.0.6",
-  "https://realtime-admin.ternsecure.com",
-  "https://auth-test-one-chi.vercel.app"
+  "https://auth-test-one-chi.vercel.app",
+  ...(adminUiConfig ? [ADMIN_UI_ORIGIN] : [])
 ];
 
 const parseIntEnv = (name: string, fallback: number): number => {
@@ -133,10 +135,9 @@ const io = new Server<
 >(httpServer, serverConfig);
 
 
-instrument(io, {
-  auth: false,
-  mode: "development",
-});
+if (adminUiConfig) {
+  setupAdminUi(io, adminUiConfig);
+}
 
 //const HEARTBEAT_INTERVAL = 30000;
 //const PRESENCE_TIMEOUT = 60000;
