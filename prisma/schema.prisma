@@ -1,0 +1,12 @@
+// The chat service's own database. Tables come with VGT-117 (apps, keys) and VGT-98 (chat).
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "cjs"
+  importFileExtension = ""
+}
+
+datasource db {
+  provider = "postgresql"
+}

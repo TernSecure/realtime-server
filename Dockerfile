@@ -5,7 +5,13 @@ FROM node:${NODE_VERSION}-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
+COPY prisma/package.json prisma/package-lock.json ./prisma/
+RUN npm ci --prefix prisma
+# npm does not run install scripts by default: download the migration engine now,
+# so that migrations need no internet access and no write access at deploy time.
+RUN node prisma/node_modules/@prisma/engines/scripts/postinstall.js
 COPY tsconfig.json ./
+COPY prisma ./prisma
 COPY src ./src
 RUN npm run build
 
@@ -23,6 +29,8 @@ ENV NODE_ENV=production \
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# Migrations and the Prisma CLI, used only by a one-off container (deploy/remote-deploy.sh).
+COPY --from=build /app/prisma ./prisma
 COPY package.json ./
 
 # The node image ships a non-root "node" user; app files stay root-owned and read-only to it.

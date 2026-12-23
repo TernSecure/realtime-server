@@ -5,8 +5,12 @@
 # and written .env (mode 600) into <deploy dir>.
 #
 # Steps: check Docker -> pull the image (Artifact Registry: short-lived token
-# from the VM's service account, nothing written to disk) -> compose up ->
-# wait for /status -> on failure start the previous tag again and exit 1.
+# from the VM's service account, nothing written to disk) -> start Postgres ->
+# run the migrations with the new image -> compose up -> wait for /status -> on
+# failure start the previous tag again and exit 1. If Postgres or a migration
+# fails, it stops there and the running server is not touched.
+# The fallback changes the image, never the schema: migrations must keep working
+# with the previous release.
 # On success, record the tag and prune old images of this service.
 #
 # Never touches systemd: the cutover from the old ternsecure-ws service is manual.
@@ -16,6 +20,7 @@ set -euo pipefail
 DEPLOY_DIR="${1:?usage: remote-deploy.sh <deploy dir> <image tag>}"
 TAG="${2:?usage: remote-deploy.sh <deploy dir> <image tag>}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-60}"
+MIN_FREE_MB="${MIN_FREE_MB:-2048}"
 
 die() { echo "error: $*" >&2; exit 1; }
 log() { printf '\n==> %s\n' "$*"; }
@@ -36,7 +41,7 @@ cd "$DEPLOY_DIR" || die "deploy directory $DEPLOY_DIR does not exist; run deploy
 
 compose() { IMAGE_TAG="$1" docker compose --file compose.yml "${@:2}"; }
 
-IMAGE="$(compose "$TAG" config --images | head -n1)"
+IMAGE="$(compose "$TAG" config --images | grep -F ":${TAG}" | head -n1 || true)"
 [[ -n "$IMAGE" ]] || die "could not read the image from compose.yml"
 REGISTRY="${IMAGE%%/*}"
 PREVIOUS="$(cat .deployed-tag 2>/dev/null || true)"
@@ -60,8 +65,20 @@ if [[ "$REGISTRY" == *-docker.pkg.dev ]]; then
   unset token token_json
 fi
 
+# A full disk would also break the other databases on this VM. Skipped when the
+# image is already here, so that a rollback is never blocked.
+if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+  docker_root="$(docker info --format '{{.DockerRootDir}}')"
+  free_mb="$(df --output=avail -BM "$docker_root" 2>/dev/null | tail -n1 | tr -dc '0-9' || true)"
+  if [[ -z "$free_mb" ]]; then
+    echo "warning: could not read the free disk space of $docker_root" >&2
+  elif ((free_mb < MIN_FREE_MB)); then
+    die "only ${free_mb} MB free on the disk with $docker_root, need ${MIN_FREE_MB}; the running server was not touched"
+  fi
+fi
+
 log "Pulling"
-compose "$TAG" pull --quiet \
+compose "$TAG" pull --quiet server \
   || die "pull failed: does ${IMAGE} exist, and may the VM's service account read it (artifactregistry.reader, VM scopes cloud-platform or devstorage.read_only)?"
 
 health_url() {
@@ -79,6 +96,23 @@ wait_healthy() {
     sleep 2
   done
 }
+
+# Before the server is touched. This script arrives on stdin, so commands that
+# read stdin get /dev/null.
+log "Starting Postgres"
+if ! compose "$TAG" up --detach --wait --wait-timeout 120 postgres </dev/null; then
+  compose "$TAG" logs --no-color --tail 50 postgres >&2 || true
+  die "Postgres is not healthy; the running server was not touched"
+fi
+
+if docker run --rm --entrypoint test "$IMAGE" -d /app/prisma/migrations </dev/null; then
+  log "Running migrations"
+  compose "$TAG" run --rm --no-deps -T --workdir /app/prisma server \
+    node_modules/.bin/prisma migrate deploy </dev/null \
+    || die "the migration failed; the running server was not touched. See \"A migration failed\" in the README"
+else
+  log "No migrations in this image (older than VGT-129)"
+fi
 
 log "Starting"
 if compose "$TAG" up --detach --remove-orphans && wait_healthy; then

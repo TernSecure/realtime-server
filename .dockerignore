@@ -1,5 +1,7 @@
 node_modules
+**/node_modules
 dist
+src/generated
 server.js
 *.js.map
 .git

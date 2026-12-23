@@ -32,6 +32,9 @@ jobs:
 
       - run: npm ci
 
+      # The Prisma CLI has its own package; the build runs `prisma generate`.
+      - run: npm ci --prefix prisma
+
       - run: npm run build
 
       - name: Shellcheck scripts

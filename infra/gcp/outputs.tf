@@ -20,3 +20,8 @@ output "image_path" {
 output "project_number" {
   value = data.google_project.this.number
 }
+
+output "backup_bucket" {
+  description = "Bucket for the Postgres backups (third argument of deploy/setup-vm.sh if it is not the default)."
+  value       = google_storage_bucket.backups.name
+}

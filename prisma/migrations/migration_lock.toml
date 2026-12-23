@@ -1,0 +1,2 @@
+# Do not edit by hand. Prisma checks that the provider matches schema.prisma.
+provider = "postgresql"

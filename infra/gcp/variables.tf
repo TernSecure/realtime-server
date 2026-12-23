@@ -58,3 +58,15 @@ variable "keep_recent_versions" {
   description = "Image versions always kept, newest first. This is the rollback window."
   default     = 20
 }
+
+variable "backup_bucket" {
+  type        = string
+  description = "Bucket for the daily Postgres backups. Default: <project_id>-realtime-backups, which deploy/setup-vm.sh also uses."
+  default     = null
+}
+
+variable "backup_retention_days" {
+  type        = number
+  description = "Backups are deleted after this many days."
+  default     = 14
+}

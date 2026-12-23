@@ -1,0 +1,17 @@
+{
+  "name": "@tern-secure/realtime-server-prisma",
+  "private": true,
+  "description": "Prisma CLI, schema and migrations. Separate from the server so the CLI is not one of its production dependencies.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "generate": "prisma generate",
+    "migrate:dev": "prisma migrate dev",
+    "migrate:deploy": "prisma migrate deploy"
+  },
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "prisma": "7.10.1"
+  }
+}

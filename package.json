@@ -2,9 +2,10 @@
   "name": "@tern-secure/realtime-server",
   "version": "1.0.0",
   "scripts": {
-    "build": "rimraf dist && tsc --outDir ./dist",
+    "build": "rimraf dist && npm run generate && tsc --outDir ./dist",
     "start": "node server.js",
-    "dev": "ts-node src/server.ts"
+    "dev": "npm run generate && ts-node src/server.ts",
+    "generate": "npm --prefix prisma run generate"
   },
   "repository": {
     "type": "git",
@@ -25,6 +26,8 @@
   "type": "commonjs",
   "description": "TernSecure Realtime Server",
   "dependencies": {
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "@socket.io/admin-ui": "^0.5.1",
     "@socket.io/redis-adapter": "^8.3.0",
     "dotenv": "^16.4.7",
@@ -45,5 +48,8 @@
     "rimraf": "^5.0.0",
     "ts-node": "^10.9.2",
     "typescript": "^5.7.3"
+  },
+  "engines": {
+    "node": ">=24"
   }
 }
