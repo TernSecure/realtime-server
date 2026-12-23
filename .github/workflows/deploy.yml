@@ -9,6 +9,8 @@
 #   environment production
 #     secret              REDIS_URL
 #     variables           CORS_ORIGINS, API_BASE_URL, SHUTDOWN_TIMEOUT_MS (all optional)
+#     admin UI (optional) variables ADMIN_UI_ENABLED, ADMIN_UI_MODE;
+#                         secrets ADMIN_UI_USERNAME, ADMIN_UI_PASSWORD_HASH (required when enabled)
 name: Deploy
 
 on:
@@ -118,14 +120,31 @@ jobs:
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
           API_BASE_URL: ${{ vars.API_BASE_URL }}
           SHUTDOWN_TIMEOUT_MS: ${{ vars.SHUTDOWN_TIMEOUT_MS }}
+          ADMIN_UI_ENABLED: ${{ vars.ADMIN_UI_ENABLED }}
+          ADMIN_UI_MODE: ${{ vars.ADMIN_UI_MODE }}
+          ADMIN_UI_USERNAME: ${{ secrets.ADMIN_UI_USERNAME }}
+          ADMIN_UI_PASSWORD_HASH: ${{ secrets.ADMIN_UI_PASSWORD_HASH }}
         run: |
           [[ -n "$REDIS_URL" ]] || { echo "::error::secret REDIS_URL is missing in the production environment"; exit 1; }
+          if [[ "$ADMIN_UI_ENABLED" == "true" ]]; then
+            [[ "$ADMIN_UI_USERNAME" =~ ^[A-Za-z0-9._@-]+$ ]] || { echo "::error::secret ADMIN_UI_USERNAME is missing or has characters other than letters, digits and . _ @ -"; exit 1; }
+            # shellcheck disable=SC2016 # a literal pattern, nothing to expand
+            hash_re='^\$2[aby]\$[0-9]{2}\$[./A-Za-z0-9]{53}$'
+            [[ "$ADMIN_UI_PASSWORD_HASH" =~ $hash_re ]] || { echo "::error::secret ADMIN_UI_PASSWORD_HASH is missing or not a bcrypt hash"; exit 1; }
+          fi
           umask 077
           {
             printf 'REDIS_URL=%s\n' "$REDIS_URL"
             for name in CORS_ORIGINS API_BASE_URL SHUTDOWN_TIMEOUT_MS; do
               if [[ -n "${!name}" ]]; then printf '%s=%s\n' "$name" "${!name}"; fi
             done
+            if [[ "$ADMIN_UI_ENABLED" == "true" ]]; then
+              printf 'ADMIN_UI_ENABLED=true\n'
+              if [[ -n "$ADMIN_UI_MODE" ]]; then printf 'ADMIN_UI_MODE=%s\n' "$ADMIN_UI_MODE"; fi
+              printf 'ADMIN_UI_USERNAME=%s\n' "$ADMIN_UI_USERNAME"
+              # Single quotes: compose would expand the $ signs in the hash.
+              printf "ADMIN_UI_PASSWORD_HASH='%s'\n" "$ADMIN_UI_PASSWORD_HASH"
+            fi
           } > "$RUNNER_TEMP/app.env"
 
       - name: Copy compose.yml and .env to the VM

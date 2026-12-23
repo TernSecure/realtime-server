@@ -13,7 +13,7 @@ The TernSecure realtime service: presence and chat over Socket.IO. Apps connect 
 
 ## Run and check
 
-- `npm install`, then `npm run dev`. Needs `REDIS_URL` in `.env` (local or disposable Redis only). Optional: `PORT`, `CORS_ORIGINS` (comma-separated), `SHUTDOWN_TIMEOUT_MS`, `API_BASE_URL`.
+- `npm install`, then `npm run dev`. Needs `REDIS_URL` in `.env` (local or disposable Redis only). Optional: `PORT`, `CORS_ORIGINS` (comma-separated), `SHUTDOWN_TIMEOUT_MS`, `API_BASE_URL`, `ADMIN_UI_*` (see `README.md`).
 - `docker compose up --build`: runs the server from the `Dockerfile` against a local Redis on port 3000.
 - There is no lint and no test suite. Run `npm run build` once before every PR, and `shellcheck` on any script you changed. CI runs both, plus a Docker build.
 - Don't repeat checks that passed or add benchmarks unless asked. For a risky change (auth, encryption, sessions, shutdown, deploy) or a bug that's hard to reproduce, check as much as you need to.
