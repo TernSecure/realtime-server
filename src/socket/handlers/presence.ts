@@ -5,6 +5,7 @@ import {
   Presence,
   API_KEY_CLIENTS_PREFIX
  } from '../../types';
+import { safeHandler } from '../safeHandler';
 
 const PRESENCE_PREFIX = 'presence:';
 //const PRESENCE_TTL = 70000;
@@ -70,8 +71,9 @@ export const handlePresence = (
     }
   };
 
-  socket.on('presence:update', async (rawData: any) => {
-    const data = rawData.data ? rawData.data : rawData;
+  socket.on('presence:update', safeHandler('presence:update', async (rawData: any) => {
+    const data = rawData?.data ? rawData.data : rawData;
+    if (typeof data?.status !== 'string' || !data.status) return;
     const { status, customMessage } = data;
     
     console.log(`PRESENCE UPDATE HANDLER TRIGGERED for client ${clientId}: status=${status}, message=${customMessage}`);
@@ -92,16 +94,16 @@ export const handlePresence = (
       // This will use the overridden emit method that handles encryption
       targetSocket.emit('presence:update', { clientId, presence });
     }
-  });
+  }));
 
-  socket.on('presence:heartbeat', async () => {
+  socket.on('presence:heartbeat', safeHandler('presence:heartbeat', async () => {
     const now = Date.now();
     await redis.hset(presenceKey, {
       lastHeartbeat: now,
       lastUpdated: new Date().toISOString()
     });
     await redis.expire(presenceKey, PRESENCE_TTL);
-  });
+  }));
 
 
   return {

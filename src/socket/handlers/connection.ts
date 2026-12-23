@@ -12,6 +12,7 @@ import {
   encryptAndPackMessage,
   decryptAndUnpackMessage
   } from '../../middleware';
+import { safeHandler } from '../safeHandler';
 import { response } from 'express';
 
 //const SOCKET_MAP_TTL = 24 * 60 * 60;
@@ -248,7 +249,7 @@ function setupBinaryTransmission(socket: Socket) {
     return originalOn.call(socket, event, wrappedHandler);
   }; */}
 
-  socket.on('binary', async (data: Buffer | ArrayBuffer, isEncrypted: boolean) => {
+  socket.on('binary', safeHandler('binary', async (data: Buffer | ArrayBuffer, isEncrypted: boolean) => {
     try {
       const buffer = Buffer.isBuffer(data) ? data : Buffer.from(data);
   
@@ -283,7 +284,7 @@ function setupBinaryTransmission(socket: Socket) {
     } catch (error) {
       console.error('Error processing binary message:', error);
     }
-  });
+  }));
 
   return () => {
     // Cleanup function
