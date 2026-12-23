@@ -1,5 +1,6 @@
 import { Server, Socket } from 'socket.io';
 import type { Contact, SocketData } from '../../types';
+import { safeHandler } from '../safeHandler';
 
 const API_BASE_URL = process.env.API_BASE_URL || 'https://api-vogat.vercel.app/v1';
 const CONTACT_ENDPOINT = '/contacts';
@@ -94,7 +95,7 @@ export const handleContact = (
      * Handle contact:list event
      * Client requests their contact list
      */
-    socket.on('contact:list', async (
+    socket.on('contact:list', safeHandler('contact:list', async (
         rawData?: any,
         callback?: (response: ContactListResponse) => void
     ) => {
@@ -112,7 +113,7 @@ export const handleContact = (
                 error: response.error,
             });
 
-            if (callback) {
+            if (typeof callback === 'function') {
                 callback(response);
             }
 
@@ -128,13 +129,13 @@ export const handleContact = (
                 requestId: rawData?.requestId,
             };
 
-            if (callback) {
+            if (typeof callback === 'function') {
                 callback(errorResponse);
             }
 
             socket.emit('contact:list_response', errorResponse);
         }
-    });
+    }));
 
     /**
      * Cleanup function (for consistency with other handlers)

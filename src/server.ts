@@ -165,7 +165,8 @@ io.on("connection", (socket: Socket<TypedSocket>) => {
   const contactHandler = handleContact(io, socket);
 
   
-  presenceHandler.enterPresence();
+  presenceHandler.enterPresence()
+    .catch((err) => console.error('Entering presence failed:', socket.id, err));
 
   socket.onAny((event) => {
     if (socket.listeners(event).length === 0) {
