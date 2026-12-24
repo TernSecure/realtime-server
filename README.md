@@ -22,6 +22,8 @@ A token works for 15 minutes and is checked on every connect and reconnect. An o
 | `public_key_invalid` | send a valid `clientPublicKey` |
 | `rate_limited`, `server_error` | wait and connect again (socket.io does not retry a refusal by itself) |
 
+Names and avatars in chat messages come only from `profile` in the token request; anything a client sends about itself or the recipient is ignored. The latest `profile` is kept, and a request without one leaves it unchanged. A user without a profile can chat, and their messages carry only their `uid`. The service has no contact list: the app supplies its own.
+
 Presence, chat and Redis data are separate for each app, and for each tenant of an app. Limits per app and minute: `TOKENS_PER_MINUTE` (600) and `CONNECTIONS_PER_MINUTE` (1200). To change them in production, add them under `environment` in `deploy/compose.prod.yml`.
 
 ### Apps and their secrets

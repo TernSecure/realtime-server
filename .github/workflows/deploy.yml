@@ -10,7 +10,7 @@
 #     secrets             REDIS_URL, POSTGRES_PASSWORD (letters and digits, 32 or more)
 #     secret (optional)   DATABASE_URL, only for a database outside the VM; by default it is
 #                         built from POSTGRES_PASSWORD
-#     variables           CORS_ORIGINS, API_BASE_URL, SHUTDOWN_TIMEOUT_MS (all optional)
+#     variables           CORS_ORIGINS, SHUTDOWN_TIMEOUT_MS (all optional)
 #     admin UI (optional) variables ADMIN_UI_ENABLED, ADMIN_UI_MODE;
 #                         secrets ADMIN_UI_USERNAME, ADMIN_UI_PASSWORD_HASH (required when enabled)
 name: Deploy
@@ -122,7 +122,6 @@ jobs:
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           CORS_ORIGINS: ${{ vars.CORS_ORIGINS }}
-          API_BASE_URL: ${{ vars.API_BASE_URL }}
           SHUTDOWN_TIMEOUT_MS: ${{ vars.SHUTDOWN_TIMEOUT_MS }}
           ADMIN_UI_ENABLED: ${{ vars.ADMIN_UI_ENABLED }}
           ADMIN_UI_MODE: ${{ vars.ADMIN_UI_MODE }}
@@ -145,7 +144,7 @@ jobs:
             printf 'REDIS_URL=%s\n' "$REDIS_URL"
             printf 'POSTGRES_PASSWORD=%s\n' "$POSTGRES_PASSWORD"
             printf "DATABASE_URL='%s'\n" "$DATABASE_URL"
-            for name in CORS_ORIGINS API_BASE_URL SHUTDOWN_TIMEOUT_MS; do
+            for name in CORS_ORIGINS SHUTDOWN_TIMEOUT_MS; do
               if [[ -n "${!name}" ]]; then printf '%s=%s\n' "$name" "${!name}"; fi
             done
             if [[ "$ADMIN_UI_ENABLED" == "true" ]]; then

@@ -1,6 +1,5 @@
 export * from './handlers/presence'
 export * from './handlers/connection'
 export * from './handlers/chat'
-export * from './handlers/contact'
 export { logNetworkAddresses, getNetworkAddresses} from './network'
 export { RedisMessageStore } from './messages/redisMessageStore'
