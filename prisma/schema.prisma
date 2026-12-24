@@ -1,5 +1,3 @@
-// The chat service's own database. The chat tables come with VGT-98.
-
 generator client {
   provider            = "prisma-client"
   output              = "../src/generated/prisma"
@@ -25,6 +23,7 @@ model App {
   status    AppStatus @default(active)
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   keys      AppKey[]
+  rooms     ChatRoom[]
 
   @@map("apps")
 }
@@ -42,4 +41,117 @@ model AppKey {
 
   @@index([appId])
   @@map("app_keys")
+}
+
+enum ChatRoomType {
+  direct
+  group
+
+  @@map("chat_room_type")
+}
+
+enum ChatMemberKind {
+  user
+  external
+
+  @@map("chat_member_kind")
+}
+
+enum ChatMemberRole {
+  owner
+  member
+
+  @@map("chat_member_role")
+}
+
+enum ChatMessageKind {
+  text
+  file
+  system
+
+  @@map("chat_message_kind")
+}
+
+model ChatRoom {
+  id            String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  appId         String       @map("app_id")
+  /// Empty when the app has no tenants. Not null: Postgres treats nulls as different
+  /// from each other, so the unique key below would allow the same direct room twice.
+  tenantId      String       @default("") @map("tenant_id")
+  type          ChatRoomType
+  /// "internal", "sms" or a name the app chooses.
+  channel       String       @default("internal")
+  title         String?
+  /// Direct rooms only: both user IDs, sorted and joined with ":", which no user ID contains.
+  directKey     String?      @map("direct_key")
+  /// Belongs to the app; the service does not read it.
+  metadata      Json?
+  /// A user ID of the app. Null when the app's backend created the room.
+  createdBy     String?      @map("created_by")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  lastMessageAt DateTime?    @map("last_message_at") @db.Timestamptz(3)
+  app           App          @relation(fields: [appId], references: [id], onDelete: Restrict)
+  members       ChatMember[]
+  messages      ChatMessage[]
+
+  @@unique([appId, tenantId, directKey])
+  @@map("chat_rooms")
+}
+
+model ChatMember {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roomId          String         @map("room_id") @db.Uuid
+  /// The app's own ID for this person.
+  userId          String         @map("user_id")
+  kind            ChatMemberKind @default(user)
+  /// For an external member, such as a phone number. The service does not read it.
+  externalRef     String?        @map("external_ref")
+  role            ChatMemberRole @default(member)
+  joinedAt        DateTime       @default(now()) @map("joined_at") @db.Timestamptz(3)
+  leftAt          DateTime?      @map("left_at") @db.Timestamptz(3)
+  lastReadAt      DateTime?      @map("last_read_at") @db.Timestamptz(3)
+  lastDeliveredAt DateTime?      @map("last_delivered_at") @db.Timestamptz(3)
+  favorite        Boolean        @default(false)
+  muted           Boolean        @default(false)
+  room            ChatRoom       @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  messages        ChatMessage[]
+
+  @@unique([roomId, userId])
+  @@index([userId])
+  @@map("chat_members")
+}
+
+model ChatMessage {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  roomId         String           @map("room_id") @db.Uuid
+  /// Null for a system message.
+  senderMemberId String?          @map("sender_member_id") @db.Uuid
+  kind           ChatMessageKind  @default(text)
+  body           String
+  metadata       Json?
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  editedAt       DateTime?        @map("edited_at") @db.Timestamptz(3)
+  deletedAt      DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  room           ChatRoom         @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  // NoAction: a member with messages can't be deleted (set leftAt), but a whole room can.
+  sender         ChatMember?      @relation(fields: [senderMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  attachments    ChatAttachment[]
+
+  @@index([roomId, createdAt, id])
+  @@index([senderMemberId])
+  @@map("chat_messages")
+}
+
+/// A file of a message: either a URL or the key of an object in storage.
+model ChatAttachment {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  messageId   String      @map("message_id") @db.Uuid
+  url         String?
+  objectKey   String?     @map("object_key")
+  contentType String      @map("content_type")
+  size        Int
+  message     ChatMessage @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+  @@map("chat_attachments")
 }

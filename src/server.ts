@@ -21,6 +21,7 @@ import { createRateLimit } from './auth/rateLimit';
 import { loadSigningKeys } from './auth/signingKeys';
 import { createStatusRouter } from './routes/status';
 import { createDatabase } from './database';
+import { createChatStore } from './chat/chatStore';
 import { ADMIN_UI_ORIGIN, readAdminUiConfig, setupAdminUi } from './adminUi';
 import dotenv from 'dotenv';
 
@@ -90,6 +91,7 @@ const httpServer = createServer(app);
 const redisPub = new Redis(redisUrl);
 const redisSub = redisPub.duplicate();
 const database = createDatabase(databaseUrl);
+const chatStore = createChatStore(database.prisma);
 const signingKeys = loadSigningKeys();
 
 redisPub.on('error', (err) => {
@@ -162,7 +164,7 @@ io.on("connection", (socket: Socket<TypedSocket>) => {
 
   const connectionHandler = handleConnection(io, socket, redisPub);
   const presenceHandler = handlePresence(io, socket, redisPub);
-  const chatHandler = handleChat(io, socket, redisPub);
+  const chatHandler = handleChat(io, socket, redisPub, chatStore);
 
   
   presenceHandler.enterPresence()

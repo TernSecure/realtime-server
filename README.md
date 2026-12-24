@@ -24,6 +24,8 @@ A token works for 15 minutes and is checked on every connect and reconnect. An o
 
 Names and avatars in chat messages come only from `profile` in the token request; anything a client sends about itself or the recipient is ignored. The latest `profile` is kept, and a request without one leaves it unchanged. A user without a profile can chat, and their messages carry only their `uid`. The service has no contact list: the app supplies its own.
 
+Chat history is kept in Postgres with no end date. A message is text of 1 to 8,000 characters and is saved before it is delivered. Messages store user IDs, not names, so history shows each person's current name. `chat:messages` and `chat:conversations` return 50 items by default and at most 100. `unreadCount` counts messages from the other person since the user last wrote in that room, until VGT-120 adds "mark as read". Messages are encrypted between the client and the server, but are readable in the database and its backups.
+
 Presence, chat and Redis data are separate for each app, and for each tenant of an app. Limits per app and minute: `TOKENS_PER_MINUTE` (600) and `CONNECTIONS_PER_MINUTE` (1200). To change them in production, add them under `environment` in `deploy/compose.prod.yml`.
 
 ### Apps and their secrets
@@ -74,7 +76,7 @@ npm --prefix prisma run migrate:dev -- --name <what-changed>   # after editing p
 
 `migrate:dev` can reset the database it connects to. Use it only with a local one.
 
-`GET /status` answers 503 when Postgres is down. Presence and chat keep working then, because they use Redis, but apps can't get new tokens.
+`GET /status` answers 503 when Postgres is down. Presence keeps working then, because it uses Redis, but apps can't get new tokens and users can't send or load messages.
 
 ### Migrations in production
 
