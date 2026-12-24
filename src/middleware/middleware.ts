@@ -2,6 +2,7 @@ import { Socket } from 'socket.io';
 import type { RateLimit } from '../auth/rateLimit';
 import type { SigningKeys } from '../auth/signingKeys';
 import { TokenError, verifyToken } from '../auth/tokens';
+import { scopeOf } from '../scope';
 import type { SocketData } from '../types';
 import { isPublicKey } from './encryption';
 
@@ -24,7 +25,7 @@ export const socketMiddleware = (signingKeys: Promise<SigningKeys>, allowConnect
     if (!isPublicKey(clientPublicKey)) {
       return next(refusal('public_key_invalid', 'Missing or invalid clientPublicKey'));
     }
-    if (!(await allowConnection(appId))) {
+    if (!(await allowConnection(scopeOf({ appId })))) {
       console.log(`Connection rejected: app ${appId} is over its connection limit`);
       return next(refusal('rate_limited', 'Too many connections'));
     }

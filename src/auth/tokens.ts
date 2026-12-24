@@ -3,9 +3,9 @@ import type { SigningKeys } from './signingKeys';
 
 export const TOKEN_LIFETIME_SECONDS = 15 * 60;
 
-// These IDs become part of Redis keys, key patterns and room names. "_" is not allowed
-// in a user ID: chat room IDs join two of them with it (until VGT-120).
-const USER_ID = /^[A-Za-z0-9.@|-]{1,128}$/;
+// These IDs become part of Redis keys, room names and the key of a direct chat room,
+// which use ":" between parts.
+const USER_ID = /^[A-Za-z0-9._@|-]{1,128}$/;
 const TENANT_ID = /^[A-Za-z0-9._-]{1,128}$/;
 
 export const isUserId = (value: unknown): value is string => typeof value === 'string' && USER_ID.test(value);

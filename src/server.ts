@@ -22,6 +22,10 @@ import { loadSigningKeys } from './auth/signingKeys';
 import { createStatusRouter } from './routes/status';
 import { createDatabase } from './database';
 import { createChatStore } from './chat/chatStore';
+import { createChatService } from './chat/chatService';
+import { createDelivery } from './chat/delivery';
+import { createChatRoutes } from './api/chat';
+import { requireApp } from './auth/requireApp';
 import { ADMIN_UI_ORIGIN, readAdminUiConfig, setupAdminUi } from './adminUi';
 import dotenv from 'dotenv';
 
@@ -63,6 +67,9 @@ const parseIntEnv = (name: string, fallback: number): number => {
 // the connection limit above the number of users an app has online.
 const TOKENS_PER_MINUTE = parseIntEnv('TOKENS_PER_MINUTE', 600);
 const CONNECTIONS_PER_MINUTE = parseIntEnv('CONNECTIONS_PER_MINUTE', 1200);
+// The server API for app backends, per app; and the chat events, per user.
+const API_REQUESTS_PER_MINUTE = parseIntEnv('API_REQUESTS_PER_MINUTE', 600);
+const CHAT_REQUESTS_PER_MINUTE = parseIntEnv('CHAT_REQUESTS_PER_MINUTE', 120);
 const PORT = parseIntEnv('PORT', 3000);
 const SHUTDOWN_TIMEOUT_MS = parseIntEnv('SHUTDOWN_TIMEOUT_MS', 10000);
 const CORS_ORIGINS = process.env.CORS_ORIGINS?.trim()
@@ -91,34 +98,10 @@ const httpServer = createServer(app);
 const redisPub = new Redis(redisUrl);
 const redisSub = redisPub.duplicate();
 const database = createDatabase(databaseUrl);
-const chatStore = createChatStore(database.prisma);
 const signingKeys = loadSigningKeys();
 
 redisPub.on('error', (err) => {
   console.error('Redis Error:', err);
-});
-
-app.use(createTokenRoutes({
-  prisma: database.prisma,
-  redis: redisPub,
-  signingKeys,
-  allowToken: createRateLimit(redisPub, 'tokens', TOKENS_PER_MINUTE)
-}));
-app.use(createStatusRouter(database.isReady));
-
-app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
-  // A body that is not valid JSON or is too large; its content stays out of the logs.
-  if (err.status >= 400 && err.status < 500) {
-    res.status(err.status).json({ error: 'Invalid request body' });
-    return;
-  }
-  console.error('Error:', err);
-  res.status(500).json({ error: 'Internal Server Error' });
-});
-
-// Add 404 handler for unmatched routes
-app.use((req, res) => {
-  res.status(404).json({ error: 'Not Found' });
 });
 
 const serverConfig: ServerConfig = {
@@ -146,6 +129,34 @@ const io = new Server<
 >(httpServer, serverConfig);
 
 
+const chatService = createChatService(createChatStore(database.prisma), redisPub, createDelivery(io));
+const allowChatRequest = createRateLimit(redisPub, 'chat', CHAT_REQUESTS_PER_MINUTE);
+
+app.use(createTokenRoutes({
+  redis: redisPub,
+  signingKeys,
+  authenticate: requireApp(
+    database.prisma, createRateLimit(redisPub, 'tokens', TOKENS_PER_MINUTE), 'Too many token requests')
+}));
+app.use(createChatRoutes(chatService, requireApp(
+  database.prisma, createRateLimit(redisPub, 'api', API_REQUESTS_PER_MINUTE), 'Too many requests')));
+app.use(createStatusRouter(database.isReady));
+
+app.use((err: any, req: express.Request, res: express.Response, next: express.NextFunction) => {
+  // A body that is not valid JSON or is too large; its content stays out of the logs.
+  if (err.status >= 400 && err.status < 500) {
+    res.status(err.status).json({ error: 'Invalid request body' });
+    return;
+  }
+  console.error('Error:', err);
+  res.status(500).json({ error: 'Internal Server Error' });
+});
+
+// Add 404 handler for unmatched routes
+app.use((req, res) => {
+  res.status(404).json({ error: 'Not Found' });
+});
+
 if (adminUiConfig) {
   setupAdminUi(io, adminUiConfig);
 }
@@ -164,7 +175,7 @@ io.on("connection", (socket: Socket<TypedSocket>) => {
 
   const connectionHandler = handleConnection(io, socket, redisPub);
   const presenceHandler = handlePresence(io, socket, redisPub);
-  const chatHandler = handleChat(io, socket, redisPub, chatStore);
+  handleChat(socket, chatService, allowChatRequest);
 
   
   presenceHandler.enterPresence()
@@ -191,18 +202,12 @@ io.on("connection", (socket: Socket<TypedSocket>) => {
     // to the next instance, so presence is kept (as before, when
     // the process was killed without cleanup).
     if (reason === 'transport close' || reason === 'ping timeout' || reason === 'server shutting down') {
-      await Promise.all([
-        presenceHandler.cleanup(false),
-        chatHandler.cleanup()
-      ]);
+      await presenceHandler.cleanup(false);
 
       console.log(`Client ${socket.id} disconnected due to ${reason}`);
     } else {
     const { isLastSocket } = await connectionHandler.cleanup();
-    await Promise.all([
-      presenceHandler.cleanup(isLastSocket),
-      chatHandler.cleanup()
-    ]);
+    await presenceHandler.cleanup(isLastSocket);
 
     console.log(`Client with socket: ${socket.id} disconnected`);
   }

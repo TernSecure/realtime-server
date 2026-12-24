@@ -1,18 +1,15 @@
 import express, { type RequestHandler } from 'express';
 import type { Redis } from 'ioredis';
-import type { PrismaClient } from '../generated/prisma/client';
-import { findAppBySecret } from '../auth/appKeys';
-import type { RateLimit } from '../auth/rateLimit';
+import { appIdOf } from '../auth/requireApp';
 import type { SigningKeys } from '../auth/signingKeys';
 import { isTenantId, isUserId, issueToken } from '../auth/tokens';
 import { scopeOf } from '../scope';
 import { CLIENT_ADDITIONAL_DATA_PREFIX, type ClientMetaData } from '../types';
 
 interface TokenRoutesOptions {
-  prisma: PrismaClient;
   redis: Redis;
   signingKeys: Promise<SigningKeys>;
-  allowToken: RateLimit;
+  authenticate: RequestHandler;
 }
 
 type Profile = Pick<ClientMetaData, 'name' | 'avatar'>;
@@ -24,27 +21,16 @@ const isProfile = (value: any): value is Profile =>
   typeof value === 'object' && value !== null && !Array.isArray(value) &&
   isOptionalText(value.name, 200) && isOptionalText(value.avatar, 2048);
 
-export const createTokenRoutes = ({ prisma, redis, signingKeys, allowToken }: TokenRoutesOptions) => {
+export const createTokenRoutes = ({ redis, signingKeys, authenticate }: TokenRoutesOptions) => {
   const router = express.Router();
 
   /** Called only by an app's backend: exchanges the app secret for a token of one user. */
   const postToken: RequestHandler = async (req, res) => {
-    res.set('Cache-Control', 'no-store');
     try {
-      const secret = /^Bearer (\S+)$/i.exec(req.headers.authorization ?? '')?.[1];
-      const appId = secret ? await findAppBySecret(prisma, secret) : null;
-      if (!appId) {
-        res.status(401).json({ error: 'Invalid app secret' });
-        return;
-      }
-      if (!(await allowToken(appId))) {
-        res.status(429).set('Retry-After', '60').json({ error: 'Too many token requests' });
-        return;
-      }
-
+      const appId = appIdOf(res);
       const { userId, tenantId, profile } = req.body ?? {};
       if (!isUserId(userId)) {
-        res.status(400).json({ error: 'userId is required: 1 to 128 letters, digits or . @ | -' });
+        res.status(400).json({ error: 'userId is required: 1 to 128 letters, digits or . _ @ | -' });
         return;
       }
       if (tenantId !== undefined && !isTenantId(tenantId)) {
@@ -73,7 +59,7 @@ export const createTokenRoutes = ({ prisma, redis, signingKeys, allowToken }: To
     res.set('Cache-Control', 'public, max-age=300').json((await signingKeys).jwks);
   };
 
-  router.post('/v1/tokens', express.json({ limit: '10kb' }), postToken);
+  router.post('/v1/tokens', express.json({ limit: '10kb' }), authenticate, postToken);
   router.get('/.well-known/jwks.json', getJwks);
   return router;
 };
