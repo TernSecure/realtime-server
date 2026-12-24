@@ -68,7 +68,7 @@ If a private key leaked, run `rotate`, then `retire` right away, then restart on
 
 ## Database
 
-The service has its own Postgres database, `ternsecure_realtime`. In production it is a container on the VM with no published port. Prisma's schema, migrations and CLI are in `prisma/`.
+The service has its own Postgres database, `ternsecure_realtime`. In production it is a container on the VM, published on `127.0.0.1:5433` only. Prisma's schema, migrations and CLI are in `prisma/`.
 
 `docker compose up --build` starts everything locally with the migrations applied. To run the server outside Docker (Node 24 or later):
 
@@ -106,6 +106,24 @@ Fix the migration and deploy again.
 docker exec -it ternsecure-ws-postgres-1 psql -U ternsecure_realtime -c '\password'
 ```
 
+### Reading the tables in pgAdmin
+
+pgAdmin runs on the VM and connects to `127.0.0.1`, port `5433`, database `ternsecure_realtime`, with a read-only login. Create the login once, on the VM (`\password` asks for a password):
+
+```sh
+docker exec -it ternsecure-ws-postgres-1 psql -U ternsecure_realtime
+```
+
+```sql
+CREATE ROLE ternsecure_viewer LOGIN CONNECTION LIMIT 5;
+GRANT pg_read_all_data TO ternsecure_viewer;
+ALTER ROLE ternsecure_viewer SET default_transaction_read_only = on;
+ALTER ROLE ternsecure_viewer SET statement_timeout = '30s';
+\password ternsecure_viewer
+```
+
+Don't use `ternsecure_realtime` in pgAdmin: it is a superuser. All steps: [Browse the realtime-server database in pgAdmin](https://lifesprintcare.atlassian.net/wiki/spaces/ICII/pages/21692460).
+
 ### Backups
 
 `deploy/setup-vm.sh` installs a systemd timer that runs `deploy/backup-postgres.sh` every night. Dumps go to `gs://dev-coffeeconnect-v1-realtime-backups/postgres/` and are deleted after 14 days. On the VM:
@@ -125,7 +143,7 @@ gcloud storage ls gs://dev-coffeeconnect-v1-realtime-backups/postgres/
 gcloud storage cp gs://dev-coffeeconnect-v1-realtime-backups/postgres/<file>.dump .
 ```
 
-Then on the VM. **This replaces the current database**; take a backup first if it still works.
+Then on the VM. **This replaces the current database**; take a backup first if it still works. Disconnect pgAdmin from the server first: `dropdb` fails while a session is open.
 
 ```sh
 docker stop ternsecure-ws-server-1

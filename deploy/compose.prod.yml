@@ -4,8 +4,8 @@
 # deploy/remote-deploy.sh there. Apache on the VM terminates TLS for
 # realtime.ternsecure.com and proxies to 127.0.0.1:3000.
 # Production uses the hosted Redis, so there is no Redis service here.
-# Postgres holds only this service's database. It publishes no port: only containers
-# on this compose network can reach it.
+# Postgres holds only this service's database. Only this compose network and the VM
+# itself (127.0.0.1:5433, for pgAdmin) can reach it.
 #
 # Variables used for interpolation (from the shell or the .env next to this file):
 #   IMAGE_TAG         required: the image tag (git SHA) to run
@@ -45,6 +45,10 @@ services:
       POSTGRES_USER: ternsecure_realtime
       POSTGRES_DB: ternsecure_realtime
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    # For pgAdmin on the VM. Keep 127.0.0.1: without it, Docker publishes the port on
+    # every interface. Not 5432: the VM has its own Postgres.
+    ports:
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
     healthcheck:
