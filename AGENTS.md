@@ -6,6 +6,7 @@ The TernSecure realtime service: presence and chat over Socket.IO. Apps connect 
 
 - Clients sign in with a token from `POST /v1/tokens` (`src/api/tokens.ts`, contract in `README.md`). The Docker `HEALTHCHECK` depends on `src/routes/status.ts`.
 - Every Redis key and room must start with `scopeOf(...)` (`src/scope.ts`): it keeps apps and tenants apart.
+- The chat contract is `docs/chat-api.md`: change it in the same PR as the code. To send a chat event, use `src/chat/delivery.ts`: `io.to(...)` and sockets of other servers send it unencrypted.
 - Chat history is in Postgres (`src/chat/chatStore.ts`). Every query there must filter by app and tenant; no tenant is an empty string, not null (see `ChatRoom.tenantId` in the schema).
 - The signing keys are in Secret Manager. Never print them or put them in a file.
 - Wrap every `socket.on` handler in `safeHandler` (`src/socket/safeHandler.ts`): an uncaught error in one stops the server for every app.
@@ -20,7 +21,7 @@ The TernSecure realtime service: presence and chat over Socket.IO. Apps connect 
 
 ## Run and check
 
-- Node 24 or later. `npm install && npm install --prefix prisma`, then `npm run dev`. Needs `REDIS_URL`, `DATABASE_URL` (local or disposable only) and `SIGNING_KEYS=generate` in `.env`. Optional: `PORT`, `TOKENS_PER_MINUTE`, `CONNECTIONS_PER_MINUTE`, `CORS_ORIGINS` (comma-separated), `SHUTDOWN_TIMEOUT_MS`, `ADMIN_UI_*` (see `README.md`).
+- Node 24 or later. `npm install && npm install --prefix prisma`, then `npm run dev`. Needs `REDIS_URL`, `DATABASE_URL` (local or disposable only) and `SIGNING_KEYS=generate` in `.env`. Optional: `PORT`, `TOKENS_PER_MINUTE`, `CONNECTIONS_PER_MINUTE`, `API_REQUESTS_PER_MINUTE`, `CHAT_REQUESTS_PER_MINUTE`, `CORS_ORIGINS` (comma-separated), `SHUTDOWN_TIMEOUT_MS`, `ADMIN_UI_*` (see `README.md`).
 - `docker compose up --build`: runs the server from the `Dockerfile` on port 3000 with a local Redis and Postgres, migrations applied.
 - There is no lint and no test suite. Run `npm run build` once before every PR, and `shellcheck` on any script you changed. CI runs both, plus a Docker build.
 - Don't repeat checks that passed or add benchmarks unless asked. For a risky change (auth, encryption, sessions, shutdown, deploy) or a bug that's hard to reproduce, check as much as you need to.

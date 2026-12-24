@@ -57,18 +57,6 @@ export interface Message {
   timestamp: Date;
 }
 
-export interface ChatMessage {
-  messageId: string;
-  roomId: string;
-  message: string;
-  fromId: string;
-  toId?: string;
-  timestamp: string;
-  metaData?: ClientMetaData;
-  toData?: ClientMetaData;
-}
-
-
 /**
  * events server sends to client
 */
@@ -78,14 +66,14 @@ export interface ServerToClientEvents {
   'presence:sync': (data: { [clientId: string]: { status: string; lastSeen: Date } }) => void;
   'presence:leave': (data: { clientId: string }) => void;
 
-  'chat:message': (message: ChatMessage) => void;
-  'chat:error': (error: { message: string }) => void;
-  //'chat:delivered': (data: { messageId: string }) => void;
-  'chat:typing': (data: { fromId: string; isTyping: boolean }) => void;
-  'chat:status': (data: { messageId: string; status: string }) => void
-  //'chat:confirm_receipt': (data: { messageId: string }, callback: (response: { received: boolean }) => void) => void;
-  // 'chat:messages_response': (data: { success: boolean; messages?: ChatMessage[]; error?: string; requestId?: string }) => void;
-  // 'chat:conversations_response': (data: { success: boolean; conversations?: any[]; hasMore?: boolean; error?: string; requestId?: string }) => void;
+  // Payloads: docs/chat-api.md
+  'chat:reply': (data: object) => void;
+  'message:new': (data: object) => void;
+  'message:updated': (data: object) => void;
+  'room:updated': (data: object) => void;
+  'room:removed': (data: object) => void;
+  'room:receipt': (data: object) => void;
+  'room:typing': (data: object) => void;
 
   'session': (data: { serverPublicKey: string }) => void;
   'encryption:ready': () => void;
@@ -99,15 +87,21 @@ export interface ServerToClientEvents {
  * events client sends to server
  */
 export interface ClientToServerEvents {
-  'chat:private': (data: { targetId: string; message: string }) => void;
-  'chat:typing': (data: { targetId: string; isTyping: boolean }) => void;
-  'chat:status': (data: { messageId: string; status: string }, callback?: (response: { received: boolean }) => void) => void;
-  'chat:subscribe_status': () => void;
-  'chat:unsubscribe_status': () => void;
-  'chat:messages': (options: { roomId: string; limit?: number; before?: string; after?: string }, callback?: (response: { success: boolean; messages?: ChatMessage[]; error?: string }) => void) => void;
-  'chat:conversations': (options: { limit?: number; offset?: number }, callback?: (response: { success: boolean; conversations?: any[]; hasMore?: boolean; error?: string }) => void) => void;
-  //'chat:messages_response': (data: { success: boolean; messages?: ChatMessage[]; error?: string; requestId?: string }) => void;
-  //'chat:conversations_response': (data: { success: boolean; conversations?: any[]; hasMore?: boolean; error
+  // Payloads: docs/chat-api.md
+  'room:open': (data: object) => void;
+  'room:create': (data: object) => void;
+  'room:list': (data: object) => void;
+  'room:add': (data: object) => void;
+  'room:remove': (data: object) => void;
+  'room:leave': (data: object) => void;
+  'room:favorite': (data: object) => void;
+  'room:read': (data: object) => void;
+  'room:delivered': (data: object) => void;
+  'room:typing': (data: object) => void;
+  'message:list': (data: object) => void;
+  'message:send': (data: object) => void;
+  'message:edit': (data: object) => void;
+  'message:delete': (data: object) => void;
 
   'presence:update': (status: string) => void;
 

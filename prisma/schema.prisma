@@ -84,6 +84,8 @@ model ChatRoom {
   title         String?
   /// Direct rooms only: both user IDs, sorted and joined with ":", which no user ID contains.
   directKey     String?      @map("direct_key")
+  /// The app's own unique name for a group, so that its backend finds the same room again.
+  key           String?
   /// Belongs to the app; the service does not read it.
   metadata      Json?
   /// A user ID of the app. Null when the app's backend created the room.
@@ -95,6 +97,7 @@ model ChatRoom {
   messages      ChatMessage[]
 
   @@unique([appId, tenantId, directKey])
+  @@unique([appId, tenantId, key])
   @@map("chat_rooms")
 }
 
@@ -132,11 +135,14 @@ model ChatMessage {
   createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
   editedAt       DateTime?        @map("edited_at") @db.Timestamptz(3)
   deletedAt      DateTime?        @map("deleted_at") @db.Timestamptz(3)
+  /// Set when the sender may repeat the request: "user:<user ID>:<key>" or "app:<key>".
+  idempotencyKey String?          @map("idempotency_key")
   room           ChatRoom         @relation(fields: [roomId], references: [id], onDelete: Cascade)
   // NoAction: a member with messages can't be deleted (set leftAt), but a whole room can.
   sender         ChatMember?      @relation(fields: [senderMemberId], references: [id], onDelete: NoAction, onUpdate: NoAction)
   attachments    ChatAttachment[]
 
+  @@unique([roomId, idempotencyKey])
   @@index([roomId, createdAt, id])
   @@index([senderMemberId])
   @@map("chat_messages")

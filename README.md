@@ -10,7 +10,7 @@
    # {"token":"...","expiresAt":"2026-12-24T10:15:00.000Z"}
    ```
 
-   `tenantId` and `profile` are optional. `userId` takes letters, digits and `. @ | -`, not `_`, because chat room IDs join two user IDs with it. Errors: 400 invalid body, 401 wrong or revoked secret or disabled app, 429 over the limit, 503 database or Redis unavailable.
+   `tenantId` and `profile` are optional. `userId` takes letters, digits and `. _ @ | -`. Errors: 400 invalid body, 401 wrong or revoked secret or disabled app, 429 over the limit, 503 database or Redis unavailable.
 2. The browser connects with `auth: { token, clientPublicKey }`: the token, and its NaCl box public key in base64. The server's first event is `session` with `{ serverPublicKey }`; everything after it is encrypted in the `binary` event, except `presence:leave`.
 
 A token works for 15 minutes and is checked on every connect and reconnect. An open connection stays open after that. When a connection is refused, `connect_error` has a `data.code`:
@@ -22,11 +22,17 @@ A token works for 15 minutes and is checked on every connect and reconnect. An o
 | `public_key_invalid` | send a valid `clientPublicKey` |
 | `rate_limited`, `server_error` | wait and connect again (socket.io does not retry a refusal by itself) |
 
-Names and avatars in chat messages come only from `profile` in the token request; anything a client sends about itself or the recipient is ignored. The latest `profile` is kept, and a request without one leaves it unchanged. A user without a profile can chat, and their messages carry only their `uid`. The service has no contact list: the app supplies its own.
+The latest `profile` is kept, and a request without one leaves it unchanged. Names and avatars in chat come only from it.
 
-Chat history is kept in Postgres with no end date. A message is text of 1 to 8,000 characters and is saved before it is delivered. Messages store user IDs, not names, so history shows each person's current name. `chat:messages` and `chat:conversations` return 50 items by default and at most 100. `unreadCount` counts messages from the other person since the user last wrote in that room, until VGT-120 adds "mark as read". Messages are encrypted between the client and the server, but are readable in the database and its backups.
+### Chat
 
-Presence, chat and Redis data are separate for each app, and for each tenant of an app. Limits per app and minute: `TOKENS_PER_MINUTE` (600) and `CONNECTIONS_PER_MINUTE` (1200). To change them in production, add them under `environment` in `deploy/compose.prod.yml`.
+Rooms, messages, receipts, and the server API for app backends: [docs/chat-api.md](docs/chat-api.md).
+
+Chat history is in Postgres and has no end date. Messages are encrypted between the client and the server, but are readable in the database and its backups. A deleted message is erased from the database, and from the backups as they expire after 14 days.
+
+### Limits
+
+Presence, chat and Redis data are separate for each app, and for each tenant of an app. Limits per app and minute: `TOKENS_PER_MINUTE` (600), `CONNECTIONS_PER_MINUTE` (1200) and `API_REQUESTS_PER_MINUTE` (600, the server API). Per user and minute: `CHAT_REQUESTS_PER_MINUTE` (120). To change them in production, add them under `environment` in `deploy/compose.prod.yml`.
 
 ### Apps and their secrets
 
