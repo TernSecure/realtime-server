@@ -6,6 +6,7 @@ The TernSecure realtime service: presence and chat over Socket.IO. Apps connect 
 
 - Clients sign in with a token from `POST /v1/tokens` (`src/api/tokens.ts`, contract in `README.md`). The Docker `HEALTHCHECK` depends on `src/routes/status.ts`.
 - Every Redis key and room must start with `scopeOf(...)` (`src/scope.ts`): it keeps apps and tenants apart.
+- Chat history is in Postgres (`src/chat/chatStore.ts`). Every query there must filter by app and tenant; no tenant is an empty string, not null (see `ChatRoom.tenantId` in the schema).
 - The signing keys are in Secret Manager. Never print them or put them in a file.
 - Wrap every `socket.on` handler in `safeHandler` (`src/socket/safeHandler.ts`): an uncaught error in one stops the server for every app.
 - Merging to `main` deploys to production through `.github/workflows/deploy.yml`, except when a merge only touches Markdown, `infra/` or `ci.yml`. Rollback: run that workflow by hand with an earlier `image_tag`.
