@@ -115,10 +115,11 @@ docker exec -it ternsecure-ws-postgres-1 psql -U ternsecure_realtime
 ```
 
 ```sql
-CREATE ROLE ternsecure_viewer LOGIN CONNECTION LIMIT 5;
+CREATE ROLE ternsecure_viewer LOGIN CONNECTION LIMIT 20;
 GRANT pg_read_all_data TO ternsecure_viewer;
 ALTER ROLE ternsecure_viewer SET default_transaction_read_only = on;
 ALTER ROLE ternsecure_viewer SET statement_timeout = '30s';
+ALTER ROLE ternsecure_viewer SET idle_session_timeout = '1h';
 \password ternsecure_viewer
 ```
 
