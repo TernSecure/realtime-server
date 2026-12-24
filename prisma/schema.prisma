@@ -1,4 +1,4 @@
-// The chat service's own database. Tables come with VGT-117 (apps, keys) and VGT-98 (chat).
+// The chat service's own database. The chat tables come with VGT-98.
 
 generator client {
   provider            = "prisma-client"
@@ -9,4 +9,37 @@ generator client {
 
 datasource db {
   provider = "postgresql"
+}
+
+enum AppStatus {
+  active
+  disabled
+
+  @@map("app_status")
+}
+
+/// An app that uses the service. Managed with src/cli/apps.ts.
+model App {
+  id        String    @id
+  name      String
+  status    AppStatus @default(active)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  keys      AppKey[]
+
+  @@map("apps")
+}
+
+/// A secret of an app. Only its SHA-256 is stored; the prefix finds the row.
+model AppKey {
+  id        String    @id @default(uuid()) @db.Uuid
+  appId     String    @map("app_id")
+  prefix    String    @unique
+  hash      Bytes
+  label     String
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  app       App       @relation(fields: [appId], references: [id], onDelete: Restrict)
+
+  @@index([appId])
+  @@map("app_keys")
 }

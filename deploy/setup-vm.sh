@@ -114,6 +114,15 @@ if email="$(curl -fsS -H 'Metadata-Flavor: Google' "$md/email" 2>/dev/null)"; th
     warn "the VM's access scopes do not allow writing to Cloud Storage: backups will fail."
     warn "Stop the VM and set scopes to cloud-platform (or add devstorage.read_write)."
   fi
+  if grep -qE 'auth/cloud-platform$' <<<"$scopes"; then
+    echo "scopes: allow reading the signing keys from Secret Manager"
+  else
+    warn "the VM's access scopes do not allow reading Secret Manager: the server will not start."
+    warn "See \"Moving the VM to its own service account\" in infra/README.md."
+  fi
+  if [[ "$email" == *-compute@developer.gserviceaccount.com ]]; then
+    warn "the VM uses the project's default service account; it should use realtime-vm@ (infra/README.md)."
+  fi
 else
   warn "no service account attached to this VM: it cannot pull from Artifact Registry"
 fi

@@ -25,3 +25,8 @@ output "backup_bucket" {
   description = "Bucket for the Postgres backups (third argument of deploy/setup-vm.sh if it is not the default)."
   value       = google_storage_bucket.backups.name
 }
+
+output "vm_service_account" {
+  description = "Service account to attach to the VM, with the cloud-platform scope."
+  value       = google_service_account.vm.email
+}

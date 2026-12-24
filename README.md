@@ -1,5 +1,61 @@
 # realtime-server
 
+## Signing in
+
+1. The app's backend asks for a token for its signed-in user. The app secret stays on that server.
+
+   ```sh
+   curl -X POST https://realtime.ternsecure.com/v1/tokens -H "Authorization: Bearer $APP_SECRET" \
+     -H 'Content-Type: application/json' -d '{"userId":"u1","tenantId":"t1","profile":{"name":"Ann","avatar":"https://..."}}'
+   # {"token":"...","expiresAt":"2026-12-24T10:15:00.000Z"}
+   ```
+
+   `tenantId` and `profile` are optional. `userId` takes letters, digits and `. @ | -`, not `_`, because chat room IDs join two user IDs with it. Errors: 400 invalid body, 401 wrong or revoked secret or disabled app, 429 over the limit, 503 database or Redis unavailable.
+2. The browser connects with `auth: { token, clientPublicKey }`: the token, and its NaCl box public key in base64. The server's first event is `session` with `{ serverPublicKey }`; everything after it is encrypted in the `binary` event, except `presence:leave`.
+
+A token works for 15 minutes and is checked on every connect and reconnect. An open connection stays open after that. When a connection is refused, `connect_error` has a `data.code`:
+
+| Code | The client should |
+| --- | --- |
+| `token_expired` | get a new token and connect again |
+| `token_missing`, `token_invalid` | get a new token once; if it is refused too, stop |
+| `public_key_invalid` | send a valid `clientPublicKey` |
+| `rate_limited`, `server_error` | wait and connect again (socket.io does not retry a refusal by itself) |
+
+Presence, chat and Redis data are separate for each app, and for each tenant of an app. Limits per app and minute: `TOKENS_PER_MINUTE` (600) and `CONNECTIONS_PER_MINUTE` (1200). To change them in production, add them under `environment` in `deploy/compose.prod.yml`.
+
+### Apps and their secrets
+
+On the VM (locally: `docker compose exec realtime-server node dist/cli/apps.js`):
+
+```sh
+docker exec ternsecure-ws-server-1 node dist/cli/apps.js                  # all commands
+docker exec ternsecure-ws-server-1 node dist/cli/apps.js create "Vogat"   # prints the secret once
+```
+
+To replace a secret: `add-key`, change it in the app, then `revoke-key`. A revoked key gets no new tokens; tokens it already got work until they expire.
+
+### Signing keys
+
+Tokens are signed with Ed25519 keys from the Secret Manager secret `realtime-signing-keys`, which the server reads at startup. The first key signs; the others only verify. The public keys are at `/.well-known/jwks.json`. Without a readable secret the server doesn't start, and a deploy goes back to the previous image. Locally, `SIGNING_KEYS=generate` makes a new key at every start.
+
+A GCP admin manages the keys, from a clone of this repo (Cloud Shell works). The private key never touches a file or the screen:
+
+```sh
+P=dev-coffeeconnect-v1; S=realtime-signing-keys
+
+# The first key, once
+keys="$(node scripts/signing-keys.mjs new)" && gcloud secrets versions add $S --project=$P --data-file=- <<<"$keys"; unset keys
+
+# Rotate: a new key signs, the old one still verifies
+keys="$(gcloud secrets versions access latest --secret=$S --project=$P | node scripts/signing-keys.mjs rotate)" \
+  && gcloud secrets versions add $S --project=$P --data-file=- <<<"$keys"; unset keys
+```
+
+Then restart the server on the VM (`docker restart ternsecure-ws-server-1`). Connected users reconnect with their current token. At least 15 minutes after the restart, run the rotate command again with `retire` instead of `rotate`, restart, and disable the old versions: `gcloud secrets versions list` and `gcloud secrets versions disable`.
+
+If a private key leaked, run `rotate`, then `retire` right away, then restart once. Every token stops working and clients must get a new one.
+
 ## Database
 
 The service has its own Postgres database, `ternsecure_realtime`. In production it is a container on the VM with no published port. Prisma's schema, migrations and CLI are in `prisma/`.
@@ -10,12 +66,13 @@ The service has its own Postgres database, `ternsecure_realtime`. In production 
 npm install && npm install --prefix prisma
 docker compose up -d postgres
 # .env: DATABASE_URL=postgresql://ternsecure_realtime:local@localhost:5433/ternsecure_realtime
+#       SIGNING_KEYS=generate
 npm --prefix prisma run migrate:dev -- --name <what-changed>   # after editing prisma/schema.prisma
 ```
 
 `migrate:dev` can reset the database it connects to. Use it only with a local one.
 
-`GET /status` answers 503 when Postgres is down. Presence and chat keep working then, because they use Redis.
+`GET /status` answers 503 when Postgres is down. Presence and chat keep working then, because they use Redis, but apps can't get new tokens.
 
 ### Migrations in production
 
@@ -84,7 +141,7 @@ Off by default. When it is on, the admin app (`https://realtime-admin.ternsecure
 | `ADMIN_UI_PASSWORD_HASH` | required when on: a bcrypt hash, never the password itself |
 | `ADMIN_UI_MODE` | `production`: server totals only (default). `development`: also clients, rooms and events |
 
-`development` mode shows each client's API key and session ID to whoever is logged in, so use a long random password.
+`development` mode shows each client's app, tenant, user ID, IP address and request headers to whoever is logged in, so use a long random password.
 
 Create the hash (after `npm install`; the password is not shown or stored):
 

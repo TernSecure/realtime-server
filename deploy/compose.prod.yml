@@ -21,6 +21,9 @@ services:
     image: ${IMAGE_REPOSITORY:-northamerica-northeast1-docker.pkg.dev/dev-coffeeconnect-v1/ternsecure-realtime-server-docker/realtime-server}:${IMAGE_TAG:?IMAGE_TAG is required}
     restart: unless-stopped
     env_file: .env
+    environment:
+      # Read at startup with the VM's service account (infra/gcp). A name, not a secret.
+      SIGNING_KEYS_SECRET: ${SIGNING_KEYS_SECRET:-projects/dev-coffeeconnect-v1/secrets/realtime-signing-keys}
     depends_on:
       postgres:
         condition: service_healthy

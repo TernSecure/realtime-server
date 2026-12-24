@@ -2,8 +2,11 @@
 #   - Artifact Registry repository policies (immutable tags, cleanup)
 #   - Workload Identity Federation: GitHub Actions on main signs in without a key
 #   - realtime-ci@: pushes images, nothing else
-#   - the VM's existing service account: pulls images, adds database backups
+#   - realtime-vm@: attached to the VM; pulls images, adds database backups, reads
+#     the token signing keys, writes logs and metrics, nothing else (VGT-117)
 #   - Cloud Storage bucket for the daily Postgres backups (VGT-129)
+#   - Secret Manager secret for the token signing keys (VGT-117); Terraform never
+#     sees its value
 
 data "google_project" "this" {}
 
@@ -12,6 +15,7 @@ locals {
     "artifactregistry.googleapis.com",
     "iam.googleapis.com",
     "iamcredentials.googleapis.com",
+    "secretmanager.googleapis.com",
     "storage.googleapis.com",
     "sts.googleapis.com",
   ]
@@ -128,9 +132,37 @@ resource "google_artifact_registry_repository_iam_member" "ci_writer" {
   member     = google_service_account.ci.member
 }
 
-# ---- VM: pull images ----
+# ---- VM service account ----
 
+# Replaces the Compute Engine default account, which is shared by the project and
+# often has the Editor role. The VM's cloud-platform scope gives every process and
+# container on it all the roles of this account, so keep them few and narrow.
+resource "google_service_account" "vm" {
+  account_id   = "realtime-vm"
+  display_name = "realtime-server VM"
+  description  = "Attached to the realtime-server VM. No keys."
+}
+
+resource "google_project_iam_member" "vm_observability" {
+  for_each = toset(["roles/logging.logWriter", "roles/monitoring.metricWriter"])
+
+  project = var.project_id
+  role    = each.value
+  member  = google_service_account.vm.member
+}
+
+resource "google_artifact_registry_repository_iam_member" "realtime_vm_reader" {
+  location   = google_artifact_registry_repository.realtime.location
+  repository = google_artifact_registry_repository.realtime.name
+  role       = "roles/artifactregistry.reader"
+  member     = google_service_account.vm.member
+}
+
+# The account the VM used before. It keeps its access until the VM has moved: then
+# remove vm_service_account_email from terraform.tfvars and apply again.
 resource "google_artifact_registry_repository_iam_member" "vm_reader" {
+  count = var.vm_service_account_email == null ? 0 : 1
+
   location   = google_artifact_registry_repository.realtime.location
   repository = google_artifact_registry_repository.realtime.name
   role       = "roles/artifactregistry.reader"
@@ -163,8 +195,45 @@ resource "google_storage_bucket" "backups" {
 }
 
 # Creator, not admin: this role can add backups but not read, replace or delete them.
+resource "google_storage_bucket_iam_member" "realtime_vm_backup_writer" {
+  bucket = google_storage_bucket.backups.name
+  role   = "roles/storage.objectCreator"
+  member = google_service_account.vm.member
+}
+
+# The previous VM account, see vm_reader above.
 resource "google_storage_bucket_iam_member" "vm_backup_writer" {
+  count = var.vm_service_account_email == null ? 0 : 1
+
   bucket = google_storage_bucket.backups.name
   role   = "roles/storage.objectCreator"
   member = "serviceAccount:${var.vm_service_account_email}"
+}
+
+# ---- Token signing keys ----
+
+# Only the secret, not its value: a GCP admin adds versions with
+# scripts/signing-keys.mjs, so the private keys never reach the Terraform state.
+resource "google_secret_manager_secret" "signing_keys" {
+  secret_id = "realtime-signing-keys"
+
+  replication {
+    user_managed {
+      replicas {
+        location = var.region
+      }
+    }
+  }
+
+  lifecycle {
+    prevent_destroy = true
+  }
+
+  depends_on = [google_project_service.apis]
+}
+
+resource "google_secret_manager_secret_iam_member" "vm_signing_keys" {
+  secret_id = google_secret_manager_secret.signing_keys.id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = google_service_account.vm.member
 }

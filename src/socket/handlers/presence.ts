@@ -3,8 +3,9 @@ import { Redis } from 'ioredis';
 import type { SocketData } from '../../types';
 import {
   Presence,
-  API_KEY_CLIENTS_PREFIX
+  CLIENTS_KEY
  } from '../../types';
+import { scopeOf } from '../../scope';
 import { safeHandler } from '../safeHandler';
 
 const PRESENCE_PREFIX = 'presence:';
@@ -16,11 +17,12 @@ export const handlePresence = (
   socket: Socket<any, any, any, SocketData>,
   redis: Redis
 ) => {
-  const { clientId, apiKey } = socket.data;
-  const presenceKey = `${apiKey}:${PRESENCE_PREFIX}${clientId}`;
+  const { userId } = socket.data;
+  const scope = scopeOf(socket.data);
+  const presenceKey = `${scope}:${PRESENCE_PREFIX}${userId}`;
 
   const enterPresence = async (): Promise<void> => {
-    console.log(`Initializing presence for client ${clientId} with socket ${socket.id}`);
+    console.log(`Initializing presence for client ${userId} with socket ${socket.id}`);
     
     const presence: Presence = {
       status: 'online',
@@ -32,12 +34,11 @@ export const handlePresence = (
     await redis.hset(presenceKey, presence);
     await redis.expire(presenceKey, PRESENCE_TTL);
     
-    const apiKeyClientsKey = `${API_KEY_CLIENTS_PREFIX}${apiKey}`;
-    const members = await redis.smembers(apiKeyClientsKey);
+    const members = await redis.smembers(`${scope}:${CLIENTS_KEY}`);
 
     const existingMembers = await Promise.all(
       members.map(async (memberId) => {
-        const memberPresence = await redis.hgetall(`${apiKey}:${PRESENCE_PREFIX}${memberId}`);
+        const memberPresence = await redis.hgetall(`${scope}:${PRESENCE_PREFIX}${memberId}`);
         return memberPresence ? {
           clientId: memberId,
           presence: memberPresence
@@ -47,24 +48,20 @@ export const handlePresence = (
 
     socket.emit('presence:sync', existingMembers);
 
-    //io.to(`key:${apiKey}`).emit('presence:enter', {
-    //  clientId,
-   //   presence
-   // });
-   console.log(`Emitting presence:enter event to key:${apiKey}`);
-   const sockets = await io.in(`key:${apiKey}`).fetchSockets();
+   console.log(`Emitting presence:enter event to ${scope}`);
+   const sockets = await io.in(scope).fetchSockets();
    for (const targetSocket of sockets) {
     if (targetSocket.id !== socket.id) {
       // This will use the overridden emit method that handles encryption
-      targetSocket.emit('presence:enter', { clientId, presence });
+      targetSocket.emit('presence:enter', { clientId: userId, presence });
     }
   }
   };
 
   const cleanup = async (isLastSocket: boolean): Promise<void> => {
     if (isLastSocket) {
-      io.to(`key:${apiKey}`).emit('presence:leave', {
-        clientId
+      io.to(scope).emit('presence:leave', {
+        clientId: userId
       });
 
       await redis.del(presenceKey);
@@ -76,7 +73,7 @@ export const handlePresence = (
     if (typeof data?.status !== 'string' || !data.status) return;
     const { status, customMessage } = data;
     
-    console.log(`PRESENCE UPDATE HANDLER TRIGGERED for client ${clientId}: status=${status}, message=${customMessage}`);
+    console.log(`PRESENCE UPDATE HANDLER TRIGGERED for client ${userId}: status=${status}, message=${customMessage}`);
     const presence: Presence = {
       status,
       customMessage,
@@ -87,12 +84,11 @@ export const handlePresence = (
     await redis.hset(presenceKey, presence);
     await redis.expire(presenceKey, PRESENCE_TTL);
     
-    console.log(`Emitting presence:update event to key:${apiKey}`);
-    //io.to(`key:${apiKey}`).emit('presence:update', { clientId, presence });
-    const sockets = await io.in(`key:${apiKey}`).fetchSockets();
+    console.log(`Emitting presence:update event to ${scope}`);
+    const sockets = await io.in(scope).fetchSockets();
     for (const targetSocket of sockets) {
       // This will use the overridden emit method that handles encryption
-      targetSocket.emit('presence:update', { clientId, presence });
+      targetSocket.emit('presence:update', { clientId: userId, presence });
     }
   }));
 

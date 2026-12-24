@@ -9,6 +9,6 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "files": ["src/server.ts"],
+  "files": ["src/server.ts", "src/cli/apps.ts"],
   "exclude": ["node_modules"]
 }

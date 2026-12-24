@@ -6,6 +6,7 @@ services:
     environment:
       REDIS_URL: redis://redis:6379
       DATABASE_URL: postgresql://ternsecure_realtime:local@postgres:5432/ternsecure_realtime
+      SIGNING_KEYS: generate   # a new key at every start
       PORT: "3000"
       SHUTDOWN_TIMEOUT_MS: "10000"
       # CORS_ORIGINS: http://localhost:3000,http://localhost:5173
