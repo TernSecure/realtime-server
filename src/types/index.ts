@@ -1,10 +1,10 @@
 import { Socket } from 'socket.io';
 
+/** A user's name and avatar, as the app sent them with POST /v1/tokens. */
 export interface ClientMetaData {
   uid: string
   name?: string;
   avatar?: string;
-  email?: string;
 }
 
 export interface SocketData {
@@ -69,17 +69,6 @@ export interface ChatMessage {
 }
 
 
-export interface Contact {
-  uid: string;
-  name: string | null;
-  email: string;
-  avatar: string | null;
-  phoneNumber: string | null;
-  tenantId?: string;
-  addedAt?: Date;
-}
-
-
 /**
  * events server sends to client
 */
@@ -92,13 +81,11 @@ export interface ServerToClientEvents {
   'chat:message': (message: ChatMessage) => void;
   'chat:error': (error: { message: string }) => void;
   //'chat:delivered': (data: { messageId: string }) => void;
-  'chat:profile_updated': () => void;
   'chat:typing': (data: { fromId: string; isTyping: boolean }) => void;
   'chat:status': (data: { messageId: string; status: string }) => void
   //'chat:confirm_receipt': (data: { messageId: string }, callback: (response: { received: boolean }) => void) => void;
   // 'chat:messages_response': (data: { success: boolean; messages?: ChatMessage[]; error?: string; requestId?: string }) => void;
   // 'chat:conversations_response': (data: { success: boolean; conversations?: any[]; hasMore?: boolean; error?: string; requestId?: string }) => void;
-  'contact:list_response': (data: { success: boolean; contacts?: Contact[]; error?: string; requestId?: string }) => void;
 
   'session': (data: { serverPublicKey: string }) => void;
   'encryption:ready': () => void;
@@ -114,7 +101,6 @@ export interface ServerToClientEvents {
 export interface ClientToServerEvents {
   'chat:private': (data: { targetId: string; message: string }) => void;
   'chat:typing': (data: { targetId: string; isTyping: boolean }) => void;
-  'chat:profile_update': (data: ClientMetaData) => void;
   'chat:status': (data: { messageId: string; status: string }, callback?: (response: { received: boolean }) => void) => void;
   'chat:subscribe_status': () => void;
   'chat:unsubscribe_status': () => void;
@@ -122,7 +108,6 @@ export interface ClientToServerEvents {
   'chat:conversations': (options: { limit?: number; offset?: number }, callback?: (response: { success: boolean; conversations?: any[]; hasMore?: boolean; error?: string }) => void) => void;
   //'chat:messages_response': (data: { success: boolean; messages?: ChatMessage[]; error?: string; requestId?: string }) => void;
   //'chat:conversations_response': (data: { success: boolean; conversations?: any[]; hasMore?: boolean; error
-  'contact:list': (options?: { requestId?: string; limit?: number; offset?: number }, callback?: (response: { success: boolean; contacts?: Contact[]; error?: string }) => void) => void;
 
   'presence:update': (status: string) => void;
 

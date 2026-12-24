@@ -141,17 +141,18 @@ export const handleChat = (
   }) => void) => {
     try {
       const data = rawData.data ? rawData.data : rawData;
-      const { targetId, message, metaData, toData } = data;
+      const { targetId, message } = data;
 
       console.log('Received chat:private data:', {
         targetId,
-        fromId: userId,
-        metaData,
-        toData
+        fromId: userId
       });
 
       const roomId = await joinPrivateRoom(targetId);
       const safeRoomId = roomId || [userId, targetId].sort().join('_');
+
+      // Names come only from the profiles the app sent (POST /v1/tokens), never from the client.
+      const [sender, recipient] = await Promise.all([getClientData(userId), getClientData(targetId)]);
 
       const messageData: ChatMessage = {
         messageId: `${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
@@ -159,8 +160,8 @@ export const handleChat = (
         message,
         fromId: userId,
         timestamp: new Date().toISOString(),
-        metaData,
-        toData
+        metaData: { uid: userId, name: sender?.name, avatar: sender?.avatar },
+        toData: { uid: targetId, name: recipient?.name, avatar: recipient?.avatar }
       };
 
       await messageStore.saveMessage(scope, messageData);
@@ -430,21 +431,6 @@ export const handleChat = (
   }));
 
 
-  socket.on('chat:profile_update', safeHandler('chat:profile_update', async (data: ClientMetaData) => {
-    try {
-      console.log('Received profile update:', data, 'for client:', userId);
-
-      if (data) {
-      await storeClientData(userId, data);
-      socket.emit('chat:profile_updated');
-      console.log('Profile updated for client:', userId);
-      }
-    } catch (error) {
-      console.error('Error updating client data:', error);
-      socket.emit('chat:error', { message: 'Failed to update client data' });
-    }
-  }));
-
   // Handle typing indicator within same scope
  // socket.on('chat:typing', async ({ targetId, isTyping }: { targetId: string; isTyping: boolean }) => {
  //   const roomId = await joinPrivateRoom(targetId);
@@ -455,20 +441,6 @@ export const handleChat = (
   //    });
  //   }
  // });
-
-async function storeClientData(clientId: string, data: ClientMetaData) {
-  try {
-    const key = `${scope}:${CLIENT_ADDITIONAL_DATA_PREFIX}${clientId}`;
-    
-    const jsonData = JSON.stringify(data);
-    await redis.set(key, jsonData);
-    console.log(`Stored client data for ${clientId}:`, data);
-    return true;
-  } catch (error) {
-    console.error('Error storing client data:', error);
-    throw error;
-  }
-}
 
 async function getClientData(clientId: string): Promise<ClientMetaData | undefined> {
   try {
