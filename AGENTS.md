@@ -30,7 +30,8 @@ The TernSecure realtime service: presence and chat over Socket.IO. Apps connect 
 ## How we work
 
 - The Jira ticket (project VGT) is the spec. One story per branch and per PR.
-- Branch names: `feature/VGT-<number>-<short-name>`. Never commit to `main`.
+- Branch from an up-to-date `main`: `feature/VGT-<number>-<short-name>`, `fix/` for a bug, or `chore/` for docs, tooling and cleanup. Never commit to `main`.
+- Commit messages and PR titles: `[VGT-<number>]: what changed`.
 - Use `.github/pull_request_template.md`. List each ticket under Ticket(s) as `[VGT-<number>](https://lifesprintcare.atlassian.net/browse/VGT-<number>)`, and tick every type of change that applies.
 - Keep a PR to its story. If you find another problem, note it in the PR for a new ticket instead of fixing it.
 - No Claude or other AI attribution in commits, PRs or comments.
